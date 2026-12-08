@@ -102,7 +102,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.source.stat().st_mtime_ns, self.output.stat().st_mtime_ns)
 
     def test_stock_mode_uses_game_catalog(self):
-        self.command("-Apply")
+        self.command("-StockOnly", "-Apply")
         actual = json.loads(self.output.read_bytes())
         self.assertEqual(actual["unlockedFabrics"], [STOCK])
         self.assertEqual(actual["completedQuests"][0]["dress"]["panelStates"],
@@ -111,13 +111,25 @@ class RecoveryTests(unittest.TestCase):
         # Retrying the repaired input should propose zero edits and produce no output.
         self.source = self.output
         self.output = self.folder / "second copy.json"
-        self.assertIn("Proposed changes: 0", self.command("-Apply"))
+        self.assertIn("Proposed changes: 0", self.command("-StockOnly", "-Apply"))
+        self.assertFalse(self.output.exists())
+
+    def test_uncertain_fabrics_are_kept_and_listed(self):
+        original = self.source.read_bytes()
+        report = self.command("-Apply")
+        self.assertIn("Keep | " + MISSING + " | roll (7 m)", report)
+        self.assertIn("Keep | " + OTHER_MOD + " | panel", report)
+        self.assertIn("Proposed changes: 0", report)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.source.read_bytes(), original)
+        self.command("-StockOnly", "-MissingGuid", OTHER_MOD[:32], "-Apply", ok=False)
+        self.command("-MissingGuid", "f" * 32, "-Apply", ok=False)
         self.assertFalse(self.output.exists())
 
     def test_preserves_unknown_game_wire_text(self):
         data = self.source.read_bytes().replace(b'"gold": 402', b'"future": "C:\\nonstandard\\q", "gold": 402')
         self.source.write_bytes(b"\xef\xbb\xbf" + data)
-        self.command("-Apply")
+        self.command("-MissingGuid", MISSING[:32], "-Apply")
         repaired = self.output.read_bytes()
         self.assertTrue(repaired.startswith(b"\xef\xbb\xbf"))
         self.assertIn(b'"future": "C:\\nonstandard\\q", "gold": 402', repaired)

@@ -1,0 +1,38 @@
+Dressmaker Save Recovery
+Windows developer preview · Legacy fabric recovery
+
+Extract the ZIP, then double-click Dressmaker Save Recovery.exe. The tool uses
+the save reader in your installed copy of Dressmaker. The verified Windows
+builds are 27172267 (ordinary release) and 27200779 (public beta).
+
+Choose your legacy player.json, player1.json, player2.json, or a legacy backup.
+If Steam installed the game in a different folder, choose Dressmaker.exe.
+
+Review fabrics
+Every custom fabric starts on Keep. A recorded pack name tells you which pack
+supplied a fabric. Check your mod loader to see whether that pack works today.
+Restoring a missing pack can bring the original design back.
+
+To make a permanent substitution in a copy, mark a fabric missing and choose
+a stock replacement. The default is white cotton. The tool keeps the positions
+of panels and swatches. Marked inventory rolls, their meterage, and the
+corresponding unlocks are removed. If the original loader sidecar identifies a
+pack, "Mark pack missing" selects its listed fabrics together. You can change
+individual choices before creating the copy.
+
+Create recovered copy
+Choose a destination folder. Inside the new recovery folder, original contains
+your backup, recovered contains the candidate save, and report.txt lists the
+changes. Available referenced thumbnails and the matching loader sidecar are
+included. An old thumbnail can still show the original design.
+
+Try the copy
+Close Dressmaker. The tool offers a trial in slots it can verify as empty for
+your current Steam account. Start the game, open that slot, and inspect your
+dress in the sketchbook and Photo Mode. If all slots are occupied, keep the
+exported folder. Avoid deleting a played slot to make room.
+
+This version covers legacy missing fabrics. Patterns, accessories, quests and
+already-migrated save formats have separate recovery requirements.
+
+An independent community project. Distributed under the included MIT license.

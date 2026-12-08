@@ -3,13 +3,15 @@
 Preview or export a separate copy of a Dressmaker legacy save with missing fabric references replaced.
 .DESCRIPTION
 Windows maintainer tool. Requires Python 3.10+, .NET Framework 4.x and the supported
-Dressmaker installation. By default only stock fabrics in the verified build count
-as available. Use -MissingGuid to replace only specified missing GUIDs and keep the
-remaining modded references. In either mode the fallback must be a verified stock fabric.
+Dressmaker installation. A preview lists references outside the verified stock catalog.
+Their default action is Keep. Use -MissingGuid for specific confirmed missing fabrics.
+Use -StockOnly to explicitly select all non-stock fabrics on a stock-only installation.
+The fallback must be a verified stock fabric.
+-AnalysisJson prints the original file's SHA-256 and all typed fabric locations for offline validation.
 .EXAMPLE
 ./Repair-LegacySave.ps1 -Source C:\Backups\player.json -GameDirectory F:\Steam\steamapps\common\Dressmaker
 .EXAMPLE
-./Repair-LegacySave.ps1 -Source C:\Backups\player.json -GameDirectory F:\Steam\steamapps\common\Dressmaker -Output C:\Backups\recovered.json -Apply
+./Repair-LegacySave.ps1 -Source C:\Backups\player.json -GameDirectory F:\Steam\steamapps\common\Dressmaker -MissingGuid aaaaaaaa000011112222333344445555 -Output C:\Backups\recovered.json -Apply
 #>
 [CmdletBinding()]
 param(
@@ -18,6 +20,8 @@ param(
     [string]$Output,
     [switch]$Apply,
     [string[]]$MissingGuid,
+    [switch]$StockOnly,
+    [switch]$AnalysisJson,
     [string]$FallbackFabric = 'fe4923c2e8582e8478682e1b7e8719a1,CottonWhite',
     [string]$Python = 'python'
 )
@@ -56,6 +60,12 @@ try {
         throw 'This maintainer command requires Windows and the supported Windows game build.'
     }
     if ($Apply -and -not $Output) { throw 'Supply a new file path with -Output when using -Apply.' }
+    if ($AnalysisJson -and ($Apply -or $Output -or $StockOnly -or $PSBoundParameters.ContainsKey('MissingGuid'))) {
+        throw '-AnalysisJson is read-only. Omit the output and repair options.'
+    }
+    if ($StockOnly -and $PSBoundParameters.ContainsKey('MissingGuid')) {
+        throw 'Choose either -MissingGuid or -StockOnly.'
+    }
     $inputPath = Get-FullFilePath $Source
     $game = Get-FullFilePath $GameDirectory
     if (-not [IO.File]::Exists($inputPath)) { throw "Legacy save not found: $inputPath" }
@@ -68,14 +78,6 @@ try {
     $data = Join-Path $game 'Dressmaker_Data'
     $managed = Join-Path $data 'Managed'
     $framework = Join-Path $managed 'Framework.dll'
-    $expectedFramework = 'C9739AC0F6D7DB58596B80E20F968118F0E83D4E992DA8C1ECBF95E2EC031460'
-    $sha = [Security.Cryptography.SHA256]::Create()
-    $stream = [IO.File]::OpenRead($framework)
-    try { $frameworkHash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
-    finally { $stream.Dispose(); $sha.Dispose() }
-    if ($frameworkHash -ne $expectedFramework) {
-        throw 'The installed save parser differs from the verified Windows build 27200779.'
-    }
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     if (-not [IO.File]::Exists($compiler)) { throw "The .NET Framework compiler is required: $compiler" }
     $scratch = [IO.Directory]::CreateDirectory(
@@ -85,11 +87,14 @@ try {
     $extract = @'
 import json, pathlib, sys
 sys.path.insert(0, sys.argv[1])
-from vanilla_fabrics import load_vanilla_fabrics
-pathlib.Path(sys.argv[3]).write_text(json.dumps(load_vanilla_fabrics(sys.argv[2])), encoding='ascii')
+from vanilla_fabrics import load_verified_catalog
+catalog = load_verified_catalog(sys.argv[2])
+pathlib.Path(sys.argv[3]).write_text(json.dumps(catalog.fabrics), encoding='ascii')
+print(catalog.build_id)
 '@
-    & $Python -I -B -c $extract $PSScriptRoot $data $catalog
+    $verifiedBuild = & $Python -I -B -c $extract $PSScriptRoot $data $catalog
     if ($LASTEXITCODE -ne 0) { throw 'Could not read the verified stock fabric catalog.' }
+    Write-Verbose "Verified game code, save parser and stock fabric assets for Windows build $verifiedBuild."
     $selected = @()
     if ($PSBoundParameters.ContainsKey('MissingGuid')) {
         foreach ($value in $MissingGuid) {
@@ -145,11 +150,7 @@ class RepairDriver {
         var selected = new HashSet<string>(File.ReadAllLines(args[3]), StringComparer.OrdinalIgnoreCase);
         foreach (string guid in selected)
             if (stock.ContainsKey(guid)) throw new ArgumentException("Selected GUID belongs to a stock fabric: " + guid);
-        Func<string,bool> available = selected.Count == 0
-            ? new Func<string,bool>(stock.ContainsKey)
-            : new Func<string,bool>(guid => !selected.Contains(guid));
-        Console.WriteLine(selected.Count == 0 ? "Stock-only preview: any non-stock fabric can be replaced."
-            : "Selective preview: replacing only the specified missing fabric GUIDs.");
+        bool stockOnly = args[7] == "stock-only";
         DateTime savedAt;
         string legacy;
         using (var file = new FileStream(args[1], FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -157,8 +158,30 @@ class RepairDriver {
             savedAt = File.GetLastWriteTimeUtc(args[1]);
             legacy = reader.ReadToEnd();
         }
+        var replacements = new Dictionary<string,string>(StringComparer.Ordinal);
+        foreach (string guid in selected) replacements.Add(guid, fallback);
+        var uses = LegacyFabricRecovery.Analyze(legacy, stock.ContainsKey);
+        if (args[6] == "analysis") {
+            string checksum;
+            using (var sha = System.Security.Cryptography.SHA256.Create()) {
+                checksum = BitConverter.ToString(sha.ComputeHash(new UTF8Encoding(false, true).GetBytes(legacy)))
+                    .Replace("-", "").ToLowerInvariant();
+            }
+            var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            Console.WriteLine(json.Serialize(new { sourceSha256 = checksum,
+                uses = uses.ConvertAll(use => new { guid = use.Guid, kind = use.Kind, path = use.Path }) }));
+            return 0;
+        }
+        foreach (var use in uses) {
+            if (use.Available) continue;
+            if (stockOnly) replacements[use.Guid] = fallback;
+            bool replace = replacements.ContainsKey(use.Guid);
+            Console.WriteLine("{0} | {1} | {2}{3}{4} | {5}", replace ? "Selected" : "Keep",
+                use.Reference, use.Kind, use.Meters.HasValue ? " (" + use.Meters.Value + " m)" : "",
+                use.QuestReference == null ? "" : " in " + use.QuestReference, use.Path);
+        }
         List<string> changes;
-        string repaired = LegacyFabricRecovery.Repair(legacy, available, fallback, out changes);
+        string repaired = LegacyFabricRecovery.RepairSelected(legacy, stock.ContainsKey, replacements, out changes);
         foreach (string change in changes) Console.WriteLine(change);
         Console.WriteLine("Proposed changes: " + changes.Count);
         if (args[6] != "apply" || changes.Count == 0) {
@@ -196,8 +219,9 @@ class RepairDriver {
     $facade = Join-Path $managed 'netstandard.dll'
     & $compiler /nologo "/out:$exe" "/r:$framework" "/r:$facade" /r:System.Web.Extensions.dll $driver $engine
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile the recovery component.' }
-    $mode = if ($Apply) { 'apply' } else { 'preview' }
-    & $exe $managed $inputPath $catalog $selection $FallbackFabric $outputPath $mode
+    $mode = if ($AnalysisJson) { 'analysis' } elseif ($Apply) { 'apply' } else { 'preview' }
+    $scope = if ($StockOnly) { 'stock-only' } else { 'selected' }
+    & $exe $managed $inputPath $catalog $selection $FallbackFabric $outputPath $mode $scope
     if ($LASTEXITCODE -ne 0) { $resultCode = 1 }
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)

@@ -1,22 +1,121 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using Framework;
 
 /// <summary>Repairs unavailable fabric references in a copy of a v1 Dressmaker save.</summary>
 public static class LegacyFabricRecovery
 {
+    /// <summary>One typed fabric reference. Indices are zero-based save-array positions.</summary>
+    public sealed class FabricUse
+    {
+        public string Guid { get; internal set; }
+        public string Reference { get; internal set; }
+        public bool Available { get; internal set; }
+        // unlock, new, roll, panel, or swatch.
+        public string Kind { get; internal set; }
+        public string Path { get; internal set; }
+        public int ItemIndex { get; internal set; }
+        public string QuestCollection { get; internal set; }
+        public int? QuestIndex { get; internal set; }
+        public string QuestReference { get; internal set; }
+        public int? CutoutIndex { get; internal set; }
+        // Only owned rolls record a length. A missing length is unknown.
+        public double? Meters { get; internal set; }
+    }
+
+    /// <summary>List every typed fabric occurrence without modifying the save.</summary>
+    public static List<FabricUse> Analyze(string legacyText, Func<string, bool> isAvailableFabricGuid)
+    {
+        var recovery = new Recovery(legacyText, isAvailableFabricGuid, null);
+        Visit(recovery, legacyText);
+        return recovery.Uses;
+    }
+
+    /// <summary>Return distinct safe thumbnail filenames (without .png) from legacy quest records.</summary>
+    public static List<string> ThumbnailGuids(string legacyText)
+    {
+        if (legacyText == null) throw new ArgumentNullException("legacyText");
+        Node root = ParseLegacy(legacyText);
+        var ids = new List<string>();
+        var seen = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (string key in new[] { "completedQuests", "activeCommissions" })
+        {
+            Each(root, key, "$", (quest, path, index) =>
+            {
+                Node field = quest.Field("thumbnailGuid", path);
+                if (field == null || field.Value == null) return;
+                var value = field.Value as JSONStringValue;
+                if (value == null) throw new FormatException(path + ".thumbnailGuid: expected a string.");
+                string text = value.StringValue;
+                if (text == "" || text == "None") return;
+                Guid guid;
+                if (text.Length != 32 || !Guid.TryParseExact(text, "N", out guid))
+                    throw new FormatException(path + ".thumbnailGuid: expected a 32-hex-digit thumbnail ID.");
+                string id = guid.ToString("N");
+                if (!seen.ContainsKey(id)) { seen.Add(id, true); ids.Add(id); }
+            });
+        }
+        return ids;
+    }
+
+    /// <summary>Repair only explicitly selected GUIDs. Unselected unknowns stay intact.</summary>
+    /// <param name="replacements">Unavailable source GUID to available replacement GUID,name.</param>
+    public static string RepairSelected(string legacyText, Func<string, bool> isAvailableFabricGuid,
+                                        IDictionary<string, string> replacements, out List<string> changes)
+    {
+        changes = new List<string>();
+        if (replacements == null) throw new ArgumentNullException("replacements");
+        if (isAvailableFabricGuid == null) throw new ArgumentNullException("isAvailableFabricGuid");
+        var selected = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in replacements)
+        {
+            string guid = FabricGuid(pair.Key, "selected fabric", false);
+            if (pair.Key != guid || isAvailableFabricGuid(guid))
+                throw new ArgumentException("Select an unavailable fabric by its exact lowercase GUID: " + pair.Key);
+            ValidateFallback(pair.Value, isAvailableFabricGuid);
+            selected.Add(guid, pair.Value);
+        }
+        var unused = new Dictionary<string, string>(selected, StringComparer.Ordinal);
+        var recovery = new Recovery(legacyText, isAvailableFabricGuid, delegate(string guid)
+        {
+            string replacement;
+            if (!selected.TryGetValue(guid, out replacement)) return null;
+            unused.Remove(guid);
+            return replacement;
+        });
+        Visit(recovery, legacyText);
+        foreach (string guid in unused.Keys)
+            throw new ArgumentException("Selected fabric is absent from this save: " + guid);
+        string result = recovery.Apply();
+        changes = recovery.Changes;
+        return result;
+    }
+
     /// <param name="isAvailableFabricGuid">A Fabric-only resolver accepting lowercase GUIDs.</param>
     public static string Repair(string legacyText, Func<string, bool> isAvailableFabricGuid,
                                 string fallbackFabricRef, out List<string> changes)
     {
         changes = new List<string>();
-        if (legacyText == null) throw new ArgumentNullException("legacyText");
         if (isAvailableFabricGuid == null) throw new ArgumentNullException("isAvailableFabricGuid");
-        string fallbackGuid = FabricGuid(fallbackFabricRef, "fallback fabric", true);
-        if (!isAvailableFabricGuid(fallbackGuid))
-            throw new ArgumentException("The fallback Fabric cannot be resolved.", "fallbackFabricRef");
+        ValidateFallback(fallbackFabricRef, isAvailableFabricGuid);
+        // The original single-fallback hook does not require evidence-only fields.
+        var recovery = new Recovery(legacyText, isAvailableFabricGuid, guid => fallbackFabricRef, false);
+        Visit(recovery, legacyText);
+        string result = recovery.Apply();
+        changes = recovery.Changes;
+        return result;
+    }
 
+    private static void ValidateFallback(string fallbackFabricRef, Func<string, bool> available)
+    {
+        if (!available(FabricGuid(fallbackFabricRef, "fallback fabric", true)))
+            throw new ArgumentException("The fallback Fabric cannot be resolved.", "fallbackFabricRef");
+    }
+
+    private static Node ParseLegacy(string legacyText)
+    {
         Node root = Source.Parse(legacyText);
         Node format = root.Required("FILE_FORMAT", "$");
         var version = format.Value as JSONIntValue;
@@ -28,19 +127,21 @@ public static class LegacyFabricRecovery
             (root.Field("playerName", "$") == null && root.Field("unlockedFabrics", "$") == null &&
              root.Field("ownedFabricPieces", "$") == null))
             throw new FormatException("Expected the combined profile and run of a legacy save.");
-        Node completed = root.Required("completedQuests", "$").Array("$.completedQuests");
-        Node active = root.Required("activeCommissions", "$").Array("$.activeCommissions");
+        root.Required("completedQuests", "$").Array("$.completedQuests");
+        root.Required("activeCommissions", "$").Array("$.activeCommissions");
+        return root;
+    }
 
-        var recovery = new Recovery(isAvailableFabricGuid, fallbackFabricRef);
-        recovery.Inventory(root, "unlockedFabrics", false);
-        recovery.Inventory(root, "newFabrics", false);
-        recovery.Inventory(root, "ownedFabricPieces", true);
-        recovery.Quests(completed, "$.completedQuests");
-        recovery.Quests(active, "$.activeCommissions");
-        Each(root, "orphanedCutouts", "$", recovery.Dress);
-        string result = recovery.Apply(legacyText);
-        changes = recovery.Changes;
-        return result;
+    private static void Visit(Recovery recovery, string legacyText)
+    {
+        Node root = ParseLegacy(legacyText);
+        recovery.Inventory(root, "unlockedFabrics", "unlock");
+        recovery.Inventory(root, "newFabrics", "new");
+        recovery.Inventory(root, "ownedFabricPieces", "roll");
+        recovery.Quests(root.Required("completedQuests", "$"), "completedQuests");
+        recovery.Quests(root.Required("activeCommissions", "$"), "activeCommissions");
+        Each(root, "orphanedCutouts", "$", (dress, path, i) =>
+             recovery.Dress(dress, path, null, i));
     }
 
     private static string FabricGuid(string reference, string path, bool requireName)
@@ -61,14 +162,14 @@ public static class LegacyFabricRecovery
         return guid;
     }
 
-    private static void Each(Node owner, string key, string path, Action<Node, string> visit)
+    private static void Each(Node owner, string key, string path, Action<Node, string, int> visit)
     {
         Node array = owner.Field(key, path);
         if (array == null || array.Value == null) return;
         string arrayPath = path + "." + key;
         array.Array(arrayPath);
         for (int i = 0; i < array.Children.Count; i++)
-            visit(array.Children[i], arrayPath + "[" + i + "]");
+            visit(array.Children[i], arrayPath + "[" + i + "]", i);
     }
 
     private sealed class Edit
@@ -84,26 +185,49 @@ public static class LegacyFabricRecovery
     private sealed class Recovery
     {
         private readonly Func<string, bool> available;
-        private readonly string fallback;
+        private readonly Func<string, string> chooseReplacement;
+        private readonly string source;
+        private readonly bool readUseDetails;
         private readonly List<Edit> edits = new List<Edit>();
         public readonly List<string> Changes = new List<string>();
+        public readonly List<FabricUse> Uses = new List<FabricUse>();
 
-        public Recovery(Func<string, bool> available, string fallback)
+        public Recovery(string source, Func<string, bool> available, Func<string, string> chooseReplacement,
+                        bool readUseDetails = true)
         {
+            if (source == null) throw new ArgumentNullException("legacyText");
+            if (available == null) throw new ArgumentNullException("isAvailableFabricGuid");
+            this.source = source;
             this.available = available;
-            this.fallback = fallback;
+            this.chooseReplacement = chooseReplacement;
+            this.readUseDetails = readUseDetails;
         }
 
-        private string Missing(Node fabric, string path)
+        private string RecordUse(Node fabric, FabricUse use)
         {
             if (fabric == null || fabric.Value == null) return null;
             var value = fabric.Value as JSONStringValue;
-            if (value == null) throw new FormatException(path + ": expected a Fabric reference.");
-            string reference = value.StringValue;
-            return available(FabricGuid(reference, path, false)) ? null : reference;
+            if (value == null) throw new FormatException(use.Path + ": expected a Fabric reference.");
+            use.Reference = value.StringValue;
+            use.Guid = FabricGuid(use.Reference, use.Path, false);
+            use.Available = available(use.Guid);
+            if (chooseReplacement == null) Uses.Add(use);
+            return use.Available || chooseReplacement == null ? null : chooseReplacement(use.Guid);
         }
 
-        public void Inventory(Node root, string key, bool pieces)
+        private double? RollLength(Node item, string path)
+        {
+            Node length = item.Field("length", path);
+            if (length == null || length.Value == null) return null;
+            double meters;
+            if (!Double.TryParse(source.Substring(length.Start, length.End - length.Start),
+                                 NumberStyles.Float, CultureInfo.InvariantCulture, out meters) ||
+                Double.IsNaN(meters) || Double.IsInfinity(meters) || meters < 0)
+                throw new FormatException(path + ".length: expected a nonnegative meter value.");
+            return meters;
+        }
+
+        public void Inventory(Node root, string key, string kind)
         {
             Node array = root.Field(key, "$");
             if (array == null || array.Value == null) return;
@@ -116,11 +240,15 @@ public static class LegacyFabricRecovery
                 {
                     string itemPath = path + "[" + i + "]";
                     Node item = array.Children[i];
-                    Node fabric = pieces ? item.Required("fabric", itemPath) : item;
-                    string missing = Missing(fabric, pieces ? itemPath + ".fabric" : itemPath);
-                    if (missing != null)
+                    bool roll = kind == "roll";
+                    Node fabric = roll ? item.Required("fabric", itemPath) : item;
+                    var use = new FabricUse {
+                        Path = roll ? itemPath + ".fabric" : itemPath, ItemIndex = i, Kind = kind,
+                        Meters = roll && readUseDetails ? RollLength(item, itemPath) : null
+                    };
+                    if (RecordUse(fabric, use) != null)
                     {
-                        Changes.Add(itemPath + ": removed " + missing);
+                        Changes.Add(itemPath + ": removed " + use.Reference);
                         if (firstRemoved < 0) firstRemoved = i;
                         continue;
                     }
@@ -136,33 +264,49 @@ public static class LegacyFabricRecovery
             }
         }
 
-        public void Quests(Node array, string path)
+        public void Quests(Node array, string collection)
         {
             for (int i = 0; i < array.Children.Count; i++)
             {
-                string itemPath = path + "[" + i + "]";
+                string itemPath = "$." + collection + "[" + i + "]";
                 Node quest = array.Children[i];
+                Node definition = readUseDetails ? quest.Field("questDefinition", itemPath) : null;
+                var reference = definition == null ? null : definition.Value as JSONStringValue;
+                if (definition != null && definition.Value != null && reference == null)
+                    throw new FormatException(itemPath + ".questDefinition: expected a quest reference.");
+                var context = new QuestContext {
+                    Collection = collection, Index = i, Reference = reference == null ? null : reference.StringValue
+                };
                 Node dress = quest.Field("dress", itemPath);
-                if (dress != null && dress.Value != null) Dress(dress, itemPath + ".dress");
-                Each(quest, "sketchbookPlacements", itemPath, RepairFabricField);
+                if (dress != null && dress.Value != null) Dress(dress, itemPath + ".dress", context, null);
+                Each(quest, "sketchbookPlacements", itemPath, (item, path, index) =>
+                     RepairFabricField(item, path, index, "swatch", context, null));
             }
         }
 
-        public void Dress(Node dress, string path)
+        public void Dress(Node dress, string path, QuestContext quest, int? cutoutIndex)
         {
-            Each(dress, "panelStates", path, RepairFabricField);
+            Each(dress, "panelStates", path, (item, itemPath, index) =>
+                 RepairFabricField(item, itemPath, index, "panel", quest, cutoutIndex));
         }
 
-        private void RepairFabricField(Node item, string path)
+        private void RepairFabricField(Node item, string path, int index, string kind, QuestContext quest,
+                                      int? cutoutIndex)
         {
             Node fabric = item.Field("fabric", path);
-            string missing = Missing(fabric, path + ".fabric");
-            if (missing == null) return;
-            edits.Add(new Edit(fabric.Start, fabric.End, "\"" + fallback + "\""));
-            Changes.Add(path + ".fabric: replaced " + missing + " with " + fallback);
+            var use = new FabricUse {
+                Path = path + ".fabric", ItemIndex = index, Kind = kind, CutoutIndex = cutoutIndex,
+                QuestCollection = quest == null ? null : quest.Collection,
+                QuestIndex = quest == null ? (int?)null : quest.Index,
+                QuestReference = quest == null ? null : quest.Reference
+            };
+            string replacement = RecordUse(fabric, use);
+            if (replacement == null) return;
+            edits.Add(new Edit(fabric.Start, fabric.End, "\"" + replacement + "\""));
+            Changes.Add(use.Path + ": replaced " + use.Reference + " with " + replacement);
         }
 
-        public string Apply(string source)
+        public string Apply()
         {
             if (edits.Count == 0) return source;
             edits.Sort((a, b) => a.Start.CompareTo(b.Start));
@@ -180,6 +324,12 @@ public static class LegacyFabricRecovery
             Source.Parse(repaired);
             return repaired;
         }
+    }
+
+    private sealed class QuestContext
+    {
+        public string Collection, Reference;
+        public int Index;
     }
 
     // The Framework reader resolves string and number types. Keep each token's source

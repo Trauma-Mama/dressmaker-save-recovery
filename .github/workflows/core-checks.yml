@@ -9,3 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python -B tests/test_hosted_core.py -v
+      - run: python -B tests/test_selective_core.py -v
+      - run: python -B tests/test_registry_comparison.py -v
+      - run: python -B tests/test_two_pack_audit.py -v
+      - run: python -B tests/test_windows_save_slots.py -v

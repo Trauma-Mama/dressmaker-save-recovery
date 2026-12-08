@@ -1,4 +1,4 @@
-"""Read the vanilla Fabric GUID/name catalog from Dressmaker's Windows public beta.
+"""Read the vanilla Fabric GUID/name catalog from hash-identified Windows builds.
 
 Pass the installed Dressmaker_Data directory to load_vanilla_fabrics(). The
 returned names are the Unity asset names written into saves. No game code runs.
@@ -15,28 +15,50 @@ from pathlib import Path
 from typing import NamedTuple
 
 
-BUILD_ID = 27200779
-# Identified against the installed Steam depot 4019221, manifest 1402311941542662610.
-_FILES = {
-    "resources.assets": (333498168, "18ab6ff3224a003e77090db4a272c3dfe69ab677238715ba70c3295d472b4315"),
-    "globalgamemanagers.assets": (7203384, "5bd6979bfb5c7173b85510f1d54b3976a6f2e79a7295b86486a7ca3c3173c94d"),
+class _Build(NamedTuple):
+    id: int
+    resources: tuple[int, str]
+    game_code: tuple[int, str]
+
+
+# SHA-256 of files whose size and content matched the corresponding official
+# Windows depot 4019221 manifest. Keyed by the globalgamemanagers.assets hash.
+_BUILDS = {
+    # Public release, manifest 1701714557447840860.
+    "d9006627e1b03a5f60af4366059e8938859114031fb5680d3146d4d2f54b8429": _Build(
+        27172267,
+        (333474232, "4addebdd17995c06fb49fbad4b8037136f395429703ed7216923080af8c959e6"),
+        (972800, "b32984dd6c4dc8561c6aa18587ba86fe1fa98e4702d442a3c6f34f3bb4a44346"),
+    ),
+    # Public beta, manifest 1402311941542662610.
+    "5bd6979bfb5c7173b85510f1d54b3976a6f2e79a7295b86486a7ca3c3173c94d": _Build(
+        27200779,
+        (333498168, "18ab6ff3224a003e77090db4a272c3dfe69ab677238715ba70c3295d472b4315"),
+        (973312, "7d2eda90fcc7010c2c5daa443cec978193fe0917b6fb5725e2755d6d4b111212"),
+    ),
 }
+_SCRIPT_FILE_SIZE = 7203384
+_FRAMEWORK = (372736, "c9739ac0f6d7db58596b80e20f968118f0e83d4e992da8c1ecbf95e2ec031460")
 _MONO_BEHAVIOUR = 114
 _MONO_SCRIPT = 115
 
 
 @contextmanager
-def _verified_file(directory, name):
-    size, digest = _FILES[name]
-    path = directory / name
-    error = f"{path} does not match the verified Windows public beta build {BUILD_ID}"
+def _mapped_file(path, size):
     with path.open("rb") as file:
         if file.seek(0, 2) != size:
-            raise ValueError(error)
+            raise ValueError(f"{path} does not match the verified Windows game files")
         with mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            if hashlib.sha256(data).hexdigest() != digest:
-                raise ValueError(error)
             yield data
+
+
+@contextmanager
+def _verified_file(path, expected, build):
+    size, digest = expected
+    with _mapped_file(path, size) as data:
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"{path} does not match the verified Windows build {build.id}")
+        yield data
 
 
 class _Object(NamedTuple):
@@ -121,16 +143,27 @@ def _fabric_script_id(data, objects):
     raise ValueError("Dressmaker's Fabric MonoScript is missing")
 
 
-def load_vanilla_fabrics(game_data_dir: str | Path) -> dict[str, str]:
-    """Map 32-hex GUIDs to exact Fabric asset names from the verified build.
+class VerifiedCatalog(NamedTuple):
+    build_id: int
+    fabrics: dict[str, str]
 
+
+def load_verified_catalog(game_data_dir: str | Path) -> VerifiedCatalog:
+    """Identify the build and verify its assembly/asset combination before extraction.
     An unfamiliar file raises ValueError. Missing or unreadable files raise OSError.
     """
     directory = Path(game_data_dir)
-    with _verified_file(directory, "globalgamemanagers.assets") as scripts:
+    script_path = directory / "globalgamemanagers.assets"
+    with _mapped_file(script_path, _SCRIPT_FILE_SIZE) as scripts:
+        build = _BUILDS.get(hashlib.sha256(scripts).hexdigest())
+        if build is None:
+            raise ValueError(f"{script_path} does not match the verified Windows game files")
         script_objects, _ = _index(scripts)
         fabric_script = _fabric_script_id(scripts, script_objects)
-    with _verified_file(directory, "resources.assets") as assets:
+    for name, expected in (("Assembly-CSharp.dll", build.game_code), ("Framework.dll", _FRAMEWORK)):
+        with _verified_file(directory / "Managed" / name, expected, build):
+            pass
+    with _verified_file(directory / "resources.assets", build.resources, build) as assets:
         objects, externals = _index(assets)
         script_file = externals.index("globalgamemanagers.assets") + 1
         fabrics = {}
@@ -147,4 +180,9 @@ def load_vanilla_fabrics(game_data_dir: str | Path) -> dict[str, str]:
             fabrics[guid] = name
     if len(fabrics) != 670:
         raise ValueError(f"Expected 670 verified Fabric assets, found {len(fabrics)}")
-    return fabrics
+    return VerifiedCatalog(build.id, fabrics)
+
+
+def load_vanilla_fabrics(game_data_dir: str | Path) -> dict[str, str]:
+    """Map 32-hex Fabric GUIDs to exact save names from the verified installation."""
+    return load_verified_catalog(game_data_dir).fabrics
