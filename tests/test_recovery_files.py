@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -28,9 +29,10 @@ class RecoveryFileTests(unittest.TestCase):
         cls.driver = build / "file-check.exe"
         cls.surrogate = build / "Dressmaker.exe"
         csc = str(Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe")
-        sources = ["integration/LegacyFabricRecovery.cs", "player/WindowsCatalog.cs",
+        sources = [*sorted((root / "integration").glob("*.cs")), "player/WindowsCatalog.cs",
                    "player/WindowsCatalogIndex.g.cs", "player/WindowsSaveSlots.cs", "player/WindowsPath.cs",
-                   "player/RecoveryFiles.cs", "player/RecoveryReview.cs", "tests/hosted/RecoveryFilesCheck.cs"]
+                   "player/RecoveryFiles.cs", "player/RecoveryReview.cs", "player/QuestStoryCache.cs", "player/ArchivedQuestReference.cs",
+                   "tests/hosted/RecoveryFilesCheck.cs"]
         subprocess.run([csc, "/nologo", f"/out:{cls.driver}", "/r:System.Web.Extensions.dll",
                         f"/r:{managed / 'Framework.dll'}", f"/r:{managed / 'netstandard.dll'}",
                         *map(str, (root / path for path in sources))], check=True)
@@ -101,6 +103,215 @@ class RecoveryFileTests(unittest.TestCase):
         self.execute("install")
         self.assertEqual(existing.stat().st_mtime_ns, before)
         self.assertFalse((self.live / "player1.json.moddata.json").exists())
+
+    def test_named_save_backup_uses_its_own_plugin_generation(self):
+        self.src = self.src.with_suffix(".json.bak")
+        guid = "de" * 16
+        original = json.dumps({"FILE_FORMAT": 1, "gold": 250, "completedQuests": [],
+                               "activeCommissions": [], "unlockedFabrics": [guid + ",CottonPrint"]}).encode()
+        self.src.write_bytes(original)
+        metadata = {"schema": 1, "mods": {"example/state": {"version": 2, "data": {"progress": 17}}},
+                    "content": {guid: {"name": "CottonPrint", "kind": "fabrics",
+                                       "owner": "example", "modName": "Test Pack"}}}
+        data = json.dumps(metadata).encode()
+        companion = self.src.with_name("player2.json.moddata.json.bak")
+        companion.write_bytes(data)
+        self.sidecar.write_bytes(b'{"schema":1,"mods":{"active/generation":{}}}')
+        self.src.with_name("player2.json.bak.moddata.json").write_bytes(b"unrelated renamed file")
+        self.execute("pack-attributed-install")
+        for path in [self.dest / "original/player.json.moddata.json",
+                     self.dest / "recovered/player.json.moddata.json", self.live / "player1.json.moddata.json"]:
+            self.assertEqual(path.read_bytes(), data)
+            self.assertEqual(path.stat().st_mtime_ns, companion.stat().st_mtime_ns)
+        self.assertEqual((self.dest / "original/player.json").read_bytes(), original)
+        self.assertEqual(self.src.read_bytes(), original)
+        self.assertEqual(companion.read_bytes(), data)
+        self.assertEqual(json.loads((self.live / "player1.json").read_bytes())["unlockedFabrics"], [])
+        self.assertIn("player2.json.moddata.json.bak as player.json.moddata.json",
+                      (self.dest / "report.txt").read_text(encoding="utf-8"))
+
+    def make_story_game(self, *, real_loader=True, parent=None):
+        installed = self.game
+        self.game = (parent or self.root) / "disposable game"
+        data = self.game / "Dressmaker_Data"
+        (data / "Managed").mkdir(parents=True)
+        for name in ("globalgamemanagers.assets", "resources.assets", "Managed/Assembly-CSharp.dll",
+                     "Managed/Framework.dll", "Managed/UnityEngine.CoreModule.dll", "Managed/netstandard.dll"):
+            src = installed / "Dressmaker_Data" / name
+            dst = data / name
+            try:
+                os.link(src, dst)
+            except OSError:  # Different volumes
+                shutil.copy2(src, dst)
+        dll = self.game / "BepInEx/plugins/DressmakerMods.dll"
+        dll.parent.mkdir(parents=True)
+        if real_loader:
+            source = Path(os.environ.get("DRESSMAKER_MOD_LOADER_DLL", installed / "BepInEx/plugins/DressmakerMods.dll"))
+            if not source.is_file():
+                self.skipTest("Set DRESSMAKER_MOD_LOADER_DLL to Yuuma's Windows 0.8.0 DLL")
+            shutil.copy2(source, dll)
+        else:
+            dll.write_bytes(b"unrecognized loader version")
+        return self.game / "BepInEx/config/DressmakerMods/story-cache"
+
+    def test_story_companion_export_and_slot_trial_leave_game_cache_untouched(self):
+        cache = self.make_story_game(real_loader=False)
+        self.assertEqual(self.execute("story-trial").stdout.strip(), "True")
+        self.assertFalse(cache.exists())
+        self.assertTrue((self.live / "player1.json").exists())
+        self.assertFalse((self.live / "story-cache").exists())
+        story = self.dest / "story-cache"
+        names = ["~dressmaker-recovery-" + c * 64 for c in "ab"]
+        self.assertEqual(sorted(x.name for x in story.iterdir()), names)
+        self.assertEqual((story / names[0] / "mod.json").read_bytes(), '{"id":"sample","name":"Café one"}'.encode())
+        report = (self.dest / "report.txt").read_text(encoding="utf-8")
+        self.assertTrue(all(name in report for name in names))
+
+    def test_long_story_paths_export_verify_and_install(self):
+        parent = self.root
+        while len(str(parent)) < 140:
+            parent /= "Community recovery workshop"
+        cache = self.make_story_game(parent=parent)
+        while len(str(parent)) < 265:
+            parent /= "Dressmaker commissions"
+        parent.mkdir(parents=True, exist_ok=True)
+        self.dest = parent / "Recovered copy"
+        self.execute("story-long")
+        for exported in (self.dest / "story-cache").glob("*/mod.json"):
+            installed = cache / exported.parent.name / "mod.json"
+            self.assertGreater(len(str(installed)), 260)
+            self.assertEqual(installed.read_bytes(), exported.read_bytes())
+        self.assertEqual(len(list(cache.glob("*/mod.json"))), 2)
+        self.assertEqual((self.live / "player1.json").read_bytes(), self.candidate.read_bytes())
+
+    def test_story_export_in_a_normal_project_folder_with_long_staged_names(self):
+        parent = self.root / ("w" * (130 - len(str(self.root))))
+        parent.mkdir()
+        dest = parent / "Dressmaker recovery 2026-12-07 180501 12345"
+        self.execute("story-export", dest=dest)
+        manifests = list((dest / "story-cache").glob("*/mod.json"))
+        self.assertEqual(len(manifests), 2)
+        self.assertTrue(all(len(str(f)) > 260 for f in manifests))
+
+    def test_overlong_file_name_explains_how_to_select_a_usable_folder(self):
+        dest = self.root / ("x" * 256) / "recovery"
+        result = self.execute("story-export", dest=dest, ok=False)
+        self.assertIn("shorten the file or folder name", result.stderr)
+
+    def test_long_path_normalization_still_blocks_export_into_live_saves(self):
+        dest = self.live / ("a" * 160) / ".." / ("b" * 90) / ".." / "forbidden"
+        self.assertGreater(len(str(dest)), 260)
+        self.assertIn("Export outside the live save", self.execute("story-export", dest=dest, ok=False).stderr)
+        self.assertFalse(any(self.live.iterdir()))
+
+    def test_story_export_rejects_unbounded_content_and_unsafe_names(self):
+        for mode in ("story-invalid-name", "story-oversize"):
+            with self.subTest(mode=mode):
+                self.execute(mode, ok=False)
+                self.assertFalse(self.dest.exists())
+
+    def test_story_explicit_install_is_idempotent_and_preserves_existing_folders(self):
+        cache = self.make_story_game()
+        original = cache / "original.story/mod.json"
+        original.parent.mkdir(parents=True)
+        original.write_text("real pack")
+        self.execute("story-install")
+        for manifest in (self.dest / "story-cache").glob("*/mod.json"):
+            live = cache / manifest.parent.name / "mod.json"
+            self.assertEqual(live.read_bytes(), manifest.read_bytes())
+        self.assertEqual(original.read_text(), "real pack")
+        self.assertFalse(any(self.live.iterdir()))
+
+    def test_story_refuses_an_unrecognized_loader_build(self):
+        cache = self.make_story_game(real_loader=False)
+        self.assertIn("0.8.0", self.execute("story-install", ok=False).stderr)
+        self.assertFalse(cache.exists())
+
+    def test_story_refuses_changed_manifest_and_empty_selection(self):
+        cache = self.make_story_game()
+        self.assertIn("Export file changed", self.execute("story-tamper", ok=False).stderr)
+        self.assertFalse(cache.exists())
+        self.assertIn("no story references", self.execute("story-none", dest=self.root / "second", ok=False).stderr)
+
+    def test_story_interrupted_install_removes_its_files_and_empty_parent_directories(self):
+        self.make_story_game()
+        self.assertIn("Interrupted", self.execute("story-failure", ok=False).stderr)
+        self.assertFalse((self.game / "BepInEx/config").exists())
+
+    def test_story_install_rolls_back_if_dressmaker_starts(self):
+        self.make_story_game()
+        self.assertIn("Close Dressmaker", self.execute("story-launch", ok=False).stderr)
+        self.assertFalse((self.game / "BepInEx/config").exists())
+
+    def test_story_racing_cache_writer_keeps_its_own_manifest(self):
+        cache = self.make_story_game()
+        self.assertIn("already exists", self.execute("story-race", ok=False).stderr)
+        self.assertEqual([p.parent.name for p in cache.glob("*/mod.json")], ["~dressmaker-recovery-" + "b" * 64])
+        self.assertEqual(next(cache.glob("*/mod.json")).read_text(), "someone else's file")
+
+    def test_story_refuses_a_junction_in_the_cache_path(self):
+        cache = self.make_story_game()
+        cache.parent.mkdir(parents=True)
+        outside = self.root / "other data"
+        outside.mkdir()
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/j", str(cache), str(outside)],
+                       capture_output=True, check=True)
+        try:
+            self.assertIn("reparse point", self.execute("story-install", ok=False).stderr)
+            self.assertFalse(any(outside.iterdir()))
+        finally:
+            cache.rmdir()
+
+    def test_unreadable_primary_and_valid_plugin_fallback_reach_the_trial_slot_together(self):
+        primary = b'{"schema":1,"mods":'
+        good = b'{"schema":1,"mods":{"example/state":{"version":2,"data":{"progress":17}}},"content":{}}'
+        self.sidecar.write_bytes(primary)
+        fallback = self.sidecar.with_suffix(".json.bak")
+        fallback.write_bytes(good)
+        self.execute("pack-install")
+        for folder, slot in [(self.dest / "original", "player"), (self.dest / "recovered", "player"),
+                             (self.live, "player1")]:
+            self.assertEqual((folder / (slot + ".json.moddata.json")).read_bytes(), primary)
+            copy = folder / (slot + ".json.moddata.json.bak")
+            self.assertEqual(copy.read_bytes(), good)
+            self.assertEqual(copy.stat().st_mtime_ns, fallback.stat().st_mtime_ns)
+        self.assertEqual(self.sidecar.read_bytes(), primary)
+        self.assertEqual(fallback.read_bytes(), good)
+        self.assertIn("Mod loader fallback: copied player2.json.moddata.json.bak",
+                      (self.dest / "report.txt").read_text(encoding="utf-8"))
+
+    def test_fallback_alone_stays_a_backup(self):
+        self.sidecar.unlink()
+        fallback = self.sidecar.with_suffix(".json.bak")
+        fallback.write_bytes(b'{"schema":1,"mods":{}}')
+        self.execute("pack-install")
+        self.assertFalse((self.live / "player1.json.moddata.json").exists())
+        self.assertEqual((self.live / "player1.json.moddata.json.bak").read_bytes(), fallback.read_bytes())
+        self.assertIn("only when a primary plugin file exists", (self.dest / "report.txt").read_text(encoding="utf-8"))
+
+    def test_fallback_changes_before_export_require_review(self):
+        fallback = self.sidecar.with_suffix(".json.bak")
+        for mode in ("pack-fallback-appeared", "pack-fallback-changed", "pack-fallback-removed"):
+            with self.subTest(mode=mode):
+                if mode != "pack-fallback-appeared":
+                    fallback.write_bytes(b'{"schema":1,"mods":{}}')
+                self.assertIn("pack information changed", self.execute(mode, ok=False).stderr)
+                self.assertFalse(self.dest.exists())
+        self.assertIn("Choose the save again", self.execute("late-loader-fallback", ok=False).stderr)
+        self.assertFalse(self.dest.exists())
+
+    def test_trial_checks_fallback_integrity_and_rolls_back_owned_files(self):
+        self.sidecar.with_suffix(".json.bak").write_bytes(b'{"schema":1,"mods":{}}')
+        self.assertIn("Export file changed", self.execute("tamper-fallback", ok=False).stderr)
+        self.assertFalse(any(self.live.iterdir()))
+        self.execute("race", dest=self.root / "interrupted trial", ok=False)
+        self.assertEqual([p.name for p in self.live.iterdir()], ["player1.json"])
+        self.assertEqual((self.live / "player1.json").read_text(), "other application's save")
+
+    def test_late_fallback_from_another_writer_reserves_trial_slot(self):
+        self.execute("fallback-race", ok=False)
+        self.assertEqual([p.name for p in self.live.iterdir()], ["player1.json.moddata.json.bak"])
+        self.assertEqual((self.live / "player1.json.moddata.json.bak").read_text(), "other slot's plugin data")
 
     def test_pack_information_changes_between_review_and_export(self):
         guid = "aa" * 16

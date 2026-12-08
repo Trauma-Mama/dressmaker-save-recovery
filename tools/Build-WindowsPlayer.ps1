@@ -21,7 +21,7 @@ try {
     if ((Get-FileHash -LiteralPath $framework).Hash -ne 'C9739AC0F6D7DB58596B80E20F968118F0E83D4E992DA8C1ECBF95E2EC031460') {
         throw 'Unsupported game save-reader assembly.'
     }
-    $sources = @((Join-Path $repo 'integration\LegacyFabricRecovery.cs')) +
+    $sources = @(Get-ChildItem -LiteralPath (Join-Path $repo 'integration') -File -Filter '*.cs' | Sort-Object Name | ForEach-Object FullName) +
         @(Get-ChildItem -LiteralPath (Join-Path $repo 'player') -File -Filter '*.cs' | Sort-Object Name | ForEach-Object FullName)
     $exe = Join-Path $payload $names[0]
     $illustration = Join-Path $repo 'player\assets\sewing-notions.png'

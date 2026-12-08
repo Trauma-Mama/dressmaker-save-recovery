@@ -30,7 +30,7 @@ public static class WindowsSaveSlots
 
     // RecoveryFiles holds these newly published files against deletion and writing
     // while the final checks run. All other slot markers follow the public API.
-    internal static Slot[] Inspect(string saveRoot, string accountKey, string ownedSidecar, string ownedPrimary)
+    internal static Slot[] Inspect(string saveRoot, string accountKey, HashSet<string> ownedSidecars, string ownedPrimary)
     {
         var slots = new Slot[3];
         for (int i = 0; i < slots.Length; i++)
@@ -52,7 +52,7 @@ public static class WindowsSaveSlots
             string[] entries = Directory.GetFileSystemEntries(root.FullName);
             foreach (Slot slot in slots)
             {
-                try { InspectSlot(slot, entries, accountKey, ownedSidecar, ownedPrimary); }
+                try { InspectSlot(slot, entries, accountKey, ownedSidecars, ownedPrimary); }
                 catch (Exception e)
                 {
                     if (!ReadError(e)) throw;
@@ -135,7 +135,7 @@ public static class WindowsSaveSlots
         if (entries.Length > 0) evidence.Add("Nonempty slot directory: " + path);
     }
 
-    private static void InspectSlot(Slot slot, string[] root, string account, string ownedSidecar, string ownedPrimary)
+    private static void InspectSlot(Slot slot, string[] root, string account, HashSet<string> ownedSidecars, string ownedPrimary)
     {
         string folder = "slot" + slot.Index;
         var occupied = new List<string>();
@@ -161,9 +161,7 @@ public static class WindowsSaveSlots
             if (!Path.GetFileName(entry).StartsWith(slot.LegacyFileName + ".", StringComparison.OrdinalIgnoreCase))
                 continue;
             CheckPath(entry);
-            if (String.Equals(entry, ownedSidecar, StringComparison.OrdinalIgnoreCase) &&
-                String.Equals(Path.GetFileName(entry), slot.LegacyFileName + ".moddata.json",
-                              StringComparison.OrdinalIgnoreCase)) continue;
+            if (ownedSidecars != null && ownedSidecars.Contains(entry)) continue;
             remnants.Add("Legacy sidecar: " + entry);
         }
         string[] stages = DirectoryEntries(DirectoryEntries(root, "saves-staging"), account);

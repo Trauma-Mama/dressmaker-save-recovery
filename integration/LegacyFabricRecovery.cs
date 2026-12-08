@@ -115,7 +115,7 @@ public static class LegacyFabricRecovery
             throw new ArgumentException("The fallback Fabric cannot be resolved.", "fallbackFabricRef");
     }
 
-    private static Node ParseLegacy(string legacyText)
+    internal static Node ParseLegacy(string legacyText)
     {
         Node root = Source.Parse(legacyText);
         Node format = root.Required("FILE_FORMAT", "$");
@@ -163,7 +163,7 @@ public static class LegacyFabricRecovery
         return guid;
     }
 
-    private static void Each(Node owner, string key, string path, Action<Node, string, int> visit)
+    internal static void Each(Node owner, string key, string path, Action<Node, string, int> visit)
     {
         Node array = owner.Field(key, path);
         if (array == null || array.Value == null) return;
@@ -336,7 +336,7 @@ public static class LegacyFabricRecovery
 
     // The Framework reader resolves string and number types. Keep each token's source
     // range alongside it so untouched floats, unknown fields and formatting remain exact.
-    private sealed class Node
+    internal sealed class Node
     {
         public JSONValue Value;
         public int Start, End;

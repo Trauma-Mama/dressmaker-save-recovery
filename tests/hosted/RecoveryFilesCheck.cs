@@ -29,7 +29,7 @@ internal static class RecoveryFilesCheck
         if (mode.StartsWith("pack-", StringComparison.Ordinal))
         {
             var catalog = WindowsCatalog.Load(game);
-            string packFile = source + ".moddata.json";
+            string packFile = RecoveryFiles.PackPathForSave(source);
             if (mode == "pack-locked")
             {
                 using (File.Open(packFile, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -37,7 +37,7 @@ internal static class RecoveryFilesCheck
                 throw new InvalidOperationException("Review accepted a locked companion file.");
             }
             var review = new RecoveryReview(source, catalog);
-            if (mode == "pack-changed" || mode == "pack-removed")
+            if (mode == "pack-changed" || mode == "pack-removed" || mode == "pack-attributed-install")
             {
                 if (review.Choices.Count != 1 || review.Choices[0].PackName != "Test Pack")
                     throw new InvalidOperationException("The fixture must show the recorded pack during review.");
@@ -49,6 +49,13 @@ internal static class RecoveryFilesCheck
                 case "pack-changed":
                 case "pack-opaque-changed": File.WriteAllText(packFile, "{}"); break;
                 case "pack-removed": File.Delete(packFile); break;
+                case "pack-fallback-appeared": File.Copy(candidate, packFile + ".bak"); break;
+                case "pack-fallback-changed": File.WriteAllText(packFile + ".bak", "{}"); break;
+                case "pack-fallback-removed": File.Delete(packFile + ".bak"); break;
+                case "pack-attributed-install":
+                case "pack-install":
+                    RecoveryFiles.InstallTrial(review.Export(dest, live), live, "76561198000000001", 1);
+                    return;
                 case "pack-unchanged": break;
                 default: throw new ArgumentException("Unknown pack test: " + mode);
             }
@@ -61,8 +68,65 @@ internal static class RecoveryFilesCheck
         if (mode == "stale") sha = new string('a', 64);
         List<string> ids = LegacyFabricRecovery.ThumbnailGuids(File.ReadAllText(source));
         if (mode == "path-injection") ids.Add(@"..\foreign");
+        if (mode.StartsWith("story-", StringComparison.Ordinal))
+        {
+            string first = "~dressmaker-recovery-" + new string('a', 64);
+            string second = "~dressmaker-recovery-" + new string('b', 64);
+            var manifests = new Dictionary<string, string>();
+            if (mode != "story-none")
+            {
+                manifests.Add(first, "{\"id\":\"sample\",\"name\":\"Café one\"}");
+                manifests.Add(mode == "story-invalid-name" ? @"..\outside" : second,
+                              mode == "story-oversize" ? new string('x', 65537) : "{\"id\":\"sample.two\"}");
+            }
+            var bundle = RecoveryFiles.Export(source, sha, File.ReadAllText(candidate), ids,
+                "Reviewed.", dest, game, live, null, null, manifests);
+            Console.WriteLine(bundle.HasStoryReferences);
+            if (mode == "story-export") return;
+            if (mode == "story-long")
+            {
+                var reopened = new RecoveryReview(Path.Combine(dest, "recovered", "player.json"), WindowsCatalog.Load(game));
+                if (reopened.SourceSha256 != bundle.RecoveredSha256) throw new IOException("Reopened save differs from export.");
+            }
+            if (mode == "story-trial")
+            {
+                RecoveryFiles.InstallTrial(bundle, live, "76561198000000001", 1);
+                return;
+            }
+            if (mode == "story-tamper")
+                File.AppendAllText(Path.Combine(dest, "story-cache", first, "mod.json"), " ");
+            Action<string> placed = null;
+            if (mode == "story-race") placed = path =>
+            {
+                string other = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(path)), second);
+                Directory.CreateDirectory(other);
+                File.WriteAllText(Path.Combine(other, "mod.json"), "someone else's file");
+            };
+            if (mode == "story-failure") placed = path => { throw new IOException("Interrupted cache installation"); };
+            Process gameStarting = null;
+            if (mode == "story-launch") placed = path =>
+            {
+                gameStarting = Process.Start(new ProcessStartInfo(args[6]) { UseShellExecute = false, CreateNoWindow = true });
+                Thread.Sleep(150);
+            };
+            try
+            {
+                RecoveryFiles.InstallStoryReferences(bundle, placed);
+                if (mode == "story-install") RecoveryFiles.InstallStoryReferences(bundle);
+                if (mode == "story-long") RecoveryFiles.InstallTrial(bundle, live, "76561198000000001", 1);
+            }
+            finally
+            {
+                if (gameStarting != null)
+                {
+                    try { gameStarting.Kill(); gameStarting.WaitForExit(); } finally { gameStarting.Dispose(); }
+                }
+            }
+            return;
+        }
         Action<string> beforePublish = null;
         if (mode == "late-loader-file") beforePublish = folder => File.WriteAllText(source + ".moddata.json", "{}");
+        if (mode == "late-loader-fallback") beforePublish = folder => File.WriteAllText(source + ".moddata.json.bak", "{}");
         if (mode == "folderlock") beforePublish = folder =>
         {
             var reader = File.OpenRead(Path.Combine(folder, "recovered", "player.json"));
@@ -77,12 +141,14 @@ internal static class RecoveryFilesCheck
         if (mode == "export" || mode == "stale" || mode == "folderlock") return;
         string primary = Path.Combine(live, "player1.json");
         if (mode == "tamper") File.AppendAllText(Path.Combine(dest, "recovered", "player.json"), " ");
+        if (mode == "tamper-fallback") File.AppendAllText(Path.Combine(dest, "recovered", "player.json.moddata.json.bak"), " ");
         if (mode == "retime") File.SetLastWriteTimeUtc(Path.Combine(dest, "recovered", "player.json"), DateTime.UtcNow);
         if (mode == "occupied") File.WriteAllText(primary, "current player");
         Action checkpoint = null;
         Process surrogate = null;
         if (mode == "race") checkpoint = () => File.WriteAllText(primary, "other application's save");
         if (mode == "siderace") checkpoint = () => File.WriteAllText(primary + ".lastgood", "unrelated backup");
+        if (mode == "fallback-race") checkpoint = () => File.WriteAllText(primary + ".moddata.json.bak", "other slot's plugin data");
         if (mode == "launch") checkpoint = () =>
         {
             surrogate = Process.Start(new ProcessStartInfo(args[6]) { UseShellExecute = false, CreateNoWindow = true });

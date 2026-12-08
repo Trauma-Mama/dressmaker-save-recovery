@@ -19,7 +19,9 @@ A profile.json inside the saves subfolder uses the newer format. Choose the
 legacy file or backup for the slot you want to recover.
 
 After you select a save, the app searches your Steam libraries, including
-other drives. When it finds a supported installation, it opens Review fabrics.
+other drives. When it finds a supported installation, it opens Review save.
+Switch between Fabrics, Patterns, Accessories and Quests. All items start on
+Keep. One recovered copy includes your choices from all four tabs.
 
 If prompted, click Browse for Dressmaker folder… and select the folder
 containing Dressmaker.exe. An unsupported-build message means the app found
@@ -38,6 +40,43 @@ along with their unlocks. If the mod loader recorded the pack name,
 "Mark pack missing" selects its listed fabrics together. You can change
 individual choices before creating the copy.
 
+Patterns
+Remove an unused custom pattern if you no longer want its unlock. Select a
+protected pattern to see the dress, cutout or preview that uses its shape.
+Restore the original garment pack to bring back its panels and seams.
+
+Accessories
+Select an accessory to see its inventory quantity and its placements on
+dresses and sketchbook pages. Remove from recovered copy removes those uses.
+A swatch that also holds a fabric protects that accessory from removal.
+
+Quests
+Select a custom quest to see which commission uses it, its recorded outcome
+and whether the record contains a dress. The app can check Yuuma's local
+story cache for the original pack. Try the recovered copy with the loader and
+the original cache, or reinstall the story pack. A later commission can
+depend on the exact quest and outcome, so the tool keeps both.
+
+If a completed commission's story pack and original cache are both gone,
+select it in Quests. If "Create an archive reference for this commission"
+is available, check it. Select references for any other missing completed
+commissions in that save, then create the recovered copy.
+
+Close Dressmaker, then click Install archive references on the result screen.
+This adds a small data file to the game's story cache. It works with Yuuma's
+Windows loader 0.8.0 and applies to every slot using that installation.
+If another slot is still playing this commission, restore the real story
+pack before opening that slot.
+Open the recovered copy in an empty slot. Its dress, commission ID and
+recorded outcome stay in the save. The entry uses Rose as a stand-in client.
+Reinstall the original story pack to get its client, dialogue and next visits.
+
+Active commissions and unresolved custom story characters or conversations
+can still need the real pack. If you move to another PC, keep the story-cache
+folder from your export. The change report lists the exact folders to copy
+or remove. Removing a reference while its pack is missing can prevent that
+slot from reopening.
+
 Create recovered copy
 Choose a destination folder. Inside the new recovery folder, original contains
 your backup, recovered contains the save you can try, and report.txt lists the
@@ -46,7 +85,7 @@ matching mod-loader file, if present. An old thumbnail can still show the
 original design.
 
 If the app says the pack information changed, click Choose another save…,
-select the same slot file, and review the fabrics again before exporting.
+select the same slot file, and review your choices again before exporting.
 
 Try the copy
 Close Dressmaker. The tool offers a trial in slots it can verify as empty for
@@ -54,7 +93,12 @@ your current Steam account. Start the game, open that slot, and inspect your
 dress in the sketchbook and Photo Mode. If all slots are occupied, keep the
 exported folder. Avoid deleting a played slot to make room.
 
-This version covers legacy missing fabrics. Patterns, accessories, quests and
-already-migrated save formats have separate recovery requirements.
+The export includes a matching loader sidecar when one exists for the file
+you chose. For player.json.bak, Yuuma's loader uses player.json.moddata.json.bak.
+For player.json, keep player.json.moddata.json and its .bak file together.
+The loader can use that backup when its primary file is damaged.
+For a .v1 backup, a neighboring player.json.moddata.json can belong
+to a different save. Keep your loader's original backup and story cache as
+well, especially when moving the recovered save to another installation.
 
 An independent community project. Distributed under the included MIT license.

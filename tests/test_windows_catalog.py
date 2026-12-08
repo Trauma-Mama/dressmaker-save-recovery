@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from vanilla_fabrics import load_verified_catalog
+from vanilla_fabrics import load_content_catalog
 from test_repair import legacy_fixture
 
 
@@ -34,6 +34,15 @@ class CatalogCheck {
                 Program.UseGame(catalog);
                 CheckReader(catalog, File.ReadAllText(args[1]));
                 return 0;
+            }
+            string line;
+            while ((line = Console.ReadLine()) != null) {
+                if (line.Length == 0) continue;
+                var record = line.Split(' ');
+                foreach (string category in new[] { "Fabric", "Pattern", "Accessory", "Quest" }) {
+                    if (catalog.ContainsContent(category, record[1]) != (category == record[0]))
+                        throw new Exception("Unexpected " + category + " lookup for " + line);
+                }
             }
             Console.WriteLine(catalog.BuildId);
             foreach (var p in catalog.Fabrics)
@@ -87,18 +96,22 @@ class WindowsCatalogTests(unittest.TestCase):
         subprocess.run([str(csc), "/nologo", "/warnaserror+", "/main:CatalogCheck", "/out:" + str(cls.exe),
                         "/r:System.Drawing.dll", "/r:System.Windows.Forms.dll", "/r:System.Web.Extensions.dll",
                         f"/r:{managed / 'Framework.dll'}", f"/r:{managed / 'netstandard.dll'}", str(src),
-                        str(ROOT / "integration/LegacyFabricRecovery.cs"), *sorted((ROOT / "player").glob("*.cs"))],
+                        *sorted((ROOT / "integration").glob("*.cs")), *sorted((ROOT / "player").glob("*.cs"))],
                        capture_output=True, text=True, check=True)
 
     def test_full_mappings_match_typed_game_assets(self):
         for root in self.roots:
             with self.subTest(root=root):
-                result = subprocess.run([self.exe, root], capture_output=True, text=True, check=True)
+                expected = load_content_catalog(root / "Dressmaker_Data")
+                probes = [f"{category} {guid}" for category, names in expected.names.items() for guid in names]
+                probes.append("Unknown a2079b447642422faba473e6e90be37c")
+                result = subprocess.run([self.exe, root], input="\n".join(probes),
+                                        capture_output=True, text=True, check=True)
                 lines = result.stdout.splitlines()
-                expected = load_verified_catalog(root / "Dressmaker_Data")
-                self.assertEqual(int(lines[0]), expected.build_id)
+                self.assertEqual(int(lines[0]), expected.build.id)
                 identities = [line.split("\t") for line in lines[1:]]
-                self.assertEqual({k: base64.b64decode(v).decode("utf-8") for k, v in identities}, expected.fabrics)
+                self.assertEqual({k: base64.b64decode(v).decode("utf-8") for k, v in identities},
+                                 expected.names["Fabric"])
                 self.assertEqual(len(identities), 670)
 
     def test_generated_offsets_match_the_verified_type_index(self):

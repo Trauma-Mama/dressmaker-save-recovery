@@ -1,19 +1,34 @@
 # Dressmaker Save Recovery
 
-[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.2.0-preview.5/Dressmaker-Save-Recovery-Windows-v0.2.0-preview.5.zip) · [Release notes for v0.2.0-preview.5](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.2.0-preview.5)
+[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.3.0-preview.3/Dressmaker-Save-Recovery-Windows-v0.3.0-preview.3.zip) · [Release notes for v0.3.0-preview.3](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.3.0-preview.3)
 
-Use Dressmaker Save Recovery when you’ve removed a fabric mod and want to choose what replaces it on your dress. The Windows app shows which panels, swatches and rolls use each fabric, then writes a separate copy of your old save. If your mod loader already opens the dress and you’re happy with its placeholder, you can keep playing. Reinstalling the pack can bring back the original print.
+Use Dressmaker Save Recovery to open or repair a copy of an old Windows save after removing a mod. Choose what replaces a missing print, remove an unwanted accessory or unused pattern, or reopen a completed dress whose story pack and cache are gone. If your loader already opens the dress and you’re happy with how it looks, you can keep playing. Reinstalling the original pack can bring back its appearance and story.
 
-**Windows preview · ordinary Steam build 27172267 and public beta 27200779.** We tested the original Pink Christmas and Nyan fabric packs together on one completed dress. Removing Pink and selecting white cotton preserved the rainbow sleeves, their swatch, and all 7.5 m of Nyan fabric through a full game restart. Yuuma’s loader also opened the unedited save with a placeholder. Restoring Pink brought back its original print. [Two-pack test results](docs/TWO-PACK-RESULTS.md)
+**Supports Windows Steam release `27172267` and public beta `27200779`.** We tested both in the sketchbook and Photo Mode, then saved, quit and reopened the dresses. The optional recovery for missing story packs uses Yuuma’s Windows loader `0.8.0`. [Fabric tests](docs/TWO-PACK-RESULTS.md) · [Pattern, accessory and story tests](docs/CATEGORY-RECOVERY.md)
+
+## What you can recover
+
+One recovered copy includes your choices across all four tabs. Each item starts on **Keep**. A working mod can supply items shown in the review, so check which packs you removed before changing them.
+
+| Tab | What you can do |
+| --- | --- |
+| Fabrics | Choose a stock fabric for a missing print on panels and swatches. Review the rolls that will be removed. |
+| Patterns | Remove an unused custom pattern from your unlocks. A pattern used by a dress, saved cutout or sketchbook preview is protected. Restore its pack to recover the original shape. |
+| Accessories | Remove a selected accessory from inventory, dress placements and accessory-only sketchbook swatches. The app protects an accessory if one of its swatches also holds a fabric. |
+| Quests | Review saved commissions and their dresses. When a completed commission’s pack and cache are gone, you can create a small archive reference for Yuuma’s Windows loader 0.8.0. Active commissions and other missing story objects can still need their original pack. |
+
+<img src="docs/images/category-review.png" width="660" alt="Accessories tab showing the beaded cuff selected for removal and a ribbon bow set to Keep">
 
 ## Use the Windows app
 
-1. Extract the Windows ZIP and double-click **Dressmaker Save Recovery.exe**. All you need is the app and a supported copy of Dressmaker.
-2. Click **Choose save…** and select your old slot file or its backup. The slot filenames are listed below. The app searches your Steam libraries, including other drives, and opens **Review fabrics** when it finds a supported copy of Dressmaker.
-3. Review the fabric names, roll lengths, and dress panels or swatches that use each fabric. Every fabric starts on **Keep**. Mark the missing fabrics and select a stock replacement. If the loader recorded which pack supplied them, you can select its fabrics together. **Create recovered copy** writes a new folder containing your original, the recovered save, available referenced thumbnails and a change report.
-4. To **try the copy in an empty slot**, close the game and choose an available slot in the app. If all three slots are occupied, use the exported folder for safekeeping. The game migrates the legacy copy on load.
+1. Extract the Windows ZIP and double-click **Dressmaker Save Recovery.exe**.
+2. Click **Choose save…** and select your old slot file or its backup. The app searches your Steam libraries, including other drives, and opens **Review save** when it finds a supported copy of Dressmaker.
+3. Review **Fabrics**, **Patterns**, **Accessories** and **Quests**. Select the changes you want. For a completed dress missing its story pack and cache, look for **Create an archive reference for this commission** on the Quests tab.
+4. Click **Create recovered copy…**. Choose a folder for the original, recovered save, available thumbnails, matching loader files and change report.
+5. Close Dressmaker. If you selected an archive reference, click **Install archive references**. That step adds the selected references to the loader’s cache for every slot using that game installation. Restore the real pack before opening another slot where the same commission is active.
+6. In the app, choose an empty slot to try the copy. Open that slot in Dressmaker and check the dress in your sketchbook. If all three slots are occupied, keep the exported folder for later.
 
-**If the app asks where Dressmaker is installed**, click **Browse for Dressmaker folder…** and select the folder containing `Dressmaker.exe`. An unsupported-build message means the app found game files it cannot use. If you have a supported installation elsewhere, choose that folder. The app keeps your selected save and continues directly to **Review fabrics** when the folder passes verification.
+**If the app asks where Dressmaker is installed**, click **Browse for Dressmaker folder…** and select the folder containing `Dressmaker.exe`. An unsupported-build message means the app found game files it cannot use. If you have a supported installation elsewhere, choose that folder. The app keeps your selected save and opens **Review save** when the folder passes verification.
 
 ### Find your old save
 
@@ -48,7 +63,7 @@ The [integration guide](docs/INTEGRATION.md) describes a first-load recovery pro
 
 ## For testers
 
-The [Windows preview audit](docs/WINDOWS-PREVIEW-AUDIT.md) records what changed during review, the files in the ZIP, and the checksums for the original and recovered two-pack saves.
+The latest Windows preview passed 120 automated tests. With both the story pack and its cache removed, the two tested game builds reopened a completed dress using an archive reference. After restoring the real pack, the next commission became playable and survived a restart. The earlier Windows audit records the original two-pack fabric checks. [Category recovery results](docs/CATEGORY-RECOVERY.md) · [Earlier Windows preview audit](docs/WINDOWS-PREVIEW-AUDIT.md)
 
 The [Windows test runner](tools/Repair-LegacySave.ps1) lists custom or unrecognized fabric names and IDs, roll lengths, and the panels and swatches that use them. It requires Python 3.10 or newer, Windows PowerShell or PowerShell 7, the 64-bit .NET Framework compiler, and the supported Windows game install. Use an exported copy and keep its thumbnails folder. The runner can identify stock fabrics from this build. Establish custom pack availability in the game's mod loader.
 
@@ -70,7 +85,7 @@ To build a local player ZIP on Windows, give the [packaging script](tools/Build-
 .\tools\Build-WindowsPlayer.ps1 -GameDirectory "F:\Steam\steamapps\common\Dressmaker" -Output .\Dressmaker-Windows.zip
 ```
 
-When reporting a problem, include your Steam build, the fabric pack, and what happened when you opened the dress. Remove your Windows username and Steam account number from any error message you share. Cozy Lives maintains the official backup and recovery guidance. [Developer announcement](https://store.steampowered.com/news/app/4019220/view/710042136972624450)
+When reporting a problem, include your Steam build, which packs you removed, and what happened when you opened the slot or dress. Remove your Windows username and Steam account number from any error message you share. Cozy Lives maintains the official backup and recovery guidance. [Developer announcement](https://store.steampowered.com/news/app/4019220/view/710042136972624450)
 
 ## License
 

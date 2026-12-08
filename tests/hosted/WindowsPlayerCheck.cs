@@ -158,7 +158,7 @@ internal static class WindowsPlayerCheck
                     Click(window, "Browse for Dressmaker folder…");
                 }
             }
-            Page(window, "Review fabrics");
+            Page(window, "Review save");
             Check(savePrompts == 1, "First selection was discarded");
             Check(Path.GetFullPath(source) == (string)Field(Field(window, "review"), "SourcePath"),
                   "Wrong save reviewed after finding the game");
@@ -169,7 +169,7 @@ internal static class WindowsPlayerCheck
                 // The simulated Steam library is still empty, and the picker has
                 // no more answers. Only a cached, verified installation can pass.
                 Click(window, "Choose another save…");
-                Page(window, "Review fabrics");
+                Page(window, "Review save");
                 Check(savePrompts == 2 && folderPrompts == 2, "Verified manual installation was not reused");
                 Check(Path.GetFullPath(secondSave) == (string)Field(Field(window, "review"), "SourcePath"),
                       "The second selection still shows the first save");
@@ -185,6 +185,135 @@ internal static class WindowsPlayerCheck
             Console.WriteLine(mode + ": " + savePrompts + " save selection(s), " + folderPrompts + " folder selection(s)");
             return 0;
         }
+    }
+
+    private static TabPage SwitchTab(TabControl tabs, string title)
+    {
+        var page = tabs.TabPages.Cast<TabPage>().Single(p => p.Text == title);
+        tabs.SelectedTab = page;
+        Application.DoEvents();
+        return page;
+    }
+
+    private static void SelectItem(TabPage page, string name)
+    {
+        var list = Contents(page).OfType<ListView>().Single();
+        foreach (ListViewItem item in list.Items) item.Selected = false;
+        var selected = list.Items.Cast<ListViewItem>().Single(item => item.Text == name);
+        selected.Focused = true;
+        selected.Selected = true;
+        Application.DoEvents();
+    }
+
+    private static CheckBox RemoveChoice(TabPage page)
+    {
+        return Contents(page).OfType<CheckBox>().Single(box => box.Text == "Remove from recovered copy");
+    }
+
+    private static int CheckQuestCache(Form window, string output, bool expectMatch)
+    {
+        window.Show();
+        Application.DoEvents();
+        var tabs = Contents(window).OfType<TabControl>().Single();
+        Check(tabs.SelectedTab.Text == "Quests", "Quest-only saves should open on the Quests tab");
+        var quests = SwitchTab(tabs, "Quests");
+        var list = Contents(quests).OfType<ListView>().Single();
+        SelectItem(quests, list.Items.Cast<ListViewItem>().Single().Text);
+        string details = Contents(quests).OfType<TextBox>().Single().Text;
+        Check(details.Contains("Cached story pack: example-story") == expectMatch,
+              "The cache details did not match the installed fixture: " + details);
+        if (!expectMatch) Check(details.Contains("could not be confirmed"), "Unconfirmed quest needs an explanation");
+        var archive = Contents(quests).OfType<CheckBox>().Single();
+        Check(!archive.Checked && (!expectMatch || !archive.Enabled), "Cached commissions should use the real cache");
+        Call(window, "WriteCopy", output);
+        Page(window, "Recovered copy created");
+        return 0;
+    }
+
+    private static int CheckArchiveExport(Form window, string output, bool install)
+    {
+        window.Show();
+        Application.DoEvents();
+        var tabs = Contents(window).OfType<TabControl>().Single();
+        var quests = SwitchTab(tabs, "Quests");
+        var list = Contents(quests).OfType<ListView>().Single();
+        SelectItem(quests, list.Items.Cast<ListViewItem>().Single().Text);
+        var archive = Contents(quests).OfType<CheckBox>().Single();
+        Check(archive.Enabled && !archive.Checked, "Expected an optional archive reference on a completed commission");
+        archive.Checked = true;
+        SwitchTab(tabs, "Fabrics");
+        SwitchTab(tabs, "Quests");
+        Check(archive.Checked, "Changing tabs lost the archive choice");
+        Frame(window, Path.Combine(output, "05-archive-review.png"));
+        Call(window, "WriteCopy", output);
+        Page(window, "Recovered copy created");
+        Check(Contents(window).OfType<Button>().Any(b => b.Text == "Install archive references"),
+              "The export should offer installation as a separate action");
+        if (install)
+        {
+            Click(window, "Install archive references");
+            Check(VisibleCopy(window).Contains("Your archive references are installed"), "Installation did not finish");
+        }
+        return 0;
+    }
+
+    private static int CheckContentTabs(Form window, string output)
+    {
+        // Show the form on the private desktop so ListView raises its normal selection events.
+        window.Show();
+        Application.DoEvents();
+        var tabs = Contents(window).OfType<TabControl>().Single();
+        Check(tabs.TabPages.Cast<TabPage>().Select(t => t.Text)
+              .SequenceEqual(new[] { "Fabrics", "Patterns", "Accessories", "Quests" }), "Missing review tab");
+        var fabric = SwitchTab(tabs, "Fabrics");
+        SelectItem(fabric, "Missing Test Silk");
+        var mark = Contents(fabric).OfType<CheckBox>().Single();
+        Check(mark.Enabled && !mark.Checked, "Expected fabric to start on Keep");
+        mark.Checked = true;
+        var patterns = SwitchTab(tabs, "Patterns");
+        SelectItem(patterns, "Fitted Bodice");
+        Check(!RemoveChoice(patterns).Enabled, "This pattern belongs to a saved dress");
+        SelectItem(patterns, "Unused Bodice");
+        var removePattern = RemoveChoice(patterns);
+        Check(removePattern.Enabled && !removePattern.Checked, "Unworn pattern should start on Keep");
+        removePattern.Checked = true;
+        var accessories = SwitchTab(tabs, "Accessories");
+        SelectItem(accessories, "Beaded Cuff");
+        var removeAccessory = RemoveChoice(accessories);
+        Check(removeAccessory.Enabled && !removeAccessory.Checked, "Accessory should start on Keep");
+        removeAccessory.Checked = true;
+        Frame(window, Path.Combine(output, "04-accessory-review.png"));
+        var quests = SwitchTab(tabs, "Quests");
+        SelectItem(quests, "Spring Request");
+        Check(!Contents(quests).OfType<CheckBox>().Any(box => box.Enabled), "Story selection allowed removal");
+        SwitchTab(tabs, "Patterns");
+        SelectItem(patterns, "Unused Bodice");
+        Check(RemoveChoice(patterns).Checked, "Switching tabs lost the pattern choice");
+        SwitchTab(tabs, "Accessories");
+        SelectItem(accessories, "Beaded Cuff");
+        Check(RemoveChoice(accessories).Checked, "Switching tabs lost the accessory choice");
+        Call(window, "WriteCopy", output);
+        Page(window, "Recovered copy created");
+        return 0;
+    }
+
+    private static int CheckFabricAttribution(Form window, string output)
+    {
+        window.Show();
+        Application.DoEvents();
+        var fabric = SwitchTab(Contents(window).OfType<TabControl>().Single(), "Fabrics");
+        var rows = Contents(fabric).OfType<ListView>().Single().Items.Cast<ListViewItem>().ToArray();
+        Check(rows.Length == 4 && rows.All(r => r.SubItems[4].Text == "Keep"), "Unexpected initial fabric choices");
+        var pearl = rows.Single(r => r.Text == "Pearl Print");
+        Check(pearl.SubItems[1].Text == "print-pack", "The roll's recorded name should identify its pack");
+        Check(rows.Single(r => r.Text == "Another Print").SubItems[1].Text == "Unknown pack", "Unverified pack assigned");
+        SelectItem(fabric, "Rose Print");
+        Click(window, "Mark pack missing");
+        Check(pearl.SubItems[4].Text == "Use White cotton" &&
+              rows.Count(r => r.SubItems[4].Text != "Keep") == 2, "Pack selection missed or added a fabric");
+        Call(window, "WriteCopy", output);
+        Page(window, "Recovered copy created");
+        return 0;
     }
 
     // The test supplies dialog answers. Starting without an OLE window lets the
@@ -220,8 +349,16 @@ internal static class WindowsPlayerCheck
                     Check(Directory.GetDirectories(output).Length == 0, "Unsupported input created a recovery folder");
                     return 0;
                 }
-                Page(window, "Review fabrics");
+                Page(window, "Review save");
                 Handles(window);
+                if (args.Length == 6 && args[5] == "content-tabs")
+                    return CheckContentTabs(window, output);
+                if (args.Length == 6 && args[5] == "fabric-attribution")
+                    return CheckFabricAttribution(window, output);
+                if (args.Length == 6 && (args[5] == "quest-cache-hit" || args[5] == "quest-cache-miss"))
+                    return CheckQuestCache(window, output, args[5] == "quest-cache-hit");
+                if (args.Length == 6 && (args[5] == "archive-export" || args[5] == "archive-install"))
+                    return CheckArchiveExport(window, output, args[5] == "archive-install");
                 var list = (ListView)Field(window, "list");
                 if (args.Length == 6 && args[5] == "clean")
                 {

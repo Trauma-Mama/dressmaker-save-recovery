@@ -38,6 +38,7 @@ internal sealed class RecoveryWindow : Form
     private readonly Func<SteamInstallation.DiscoveryResult> discoverGame;
     private WindowsCatalog catalog;
     private bool trialPlaced;
+    private bool archiveReferencesInstalled;
 
     private sealed class StockOption
     {
@@ -143,7 +144,8 @@ internal sealed class RecoveryWindow : Form
         try { action(); }
         catch (Exception ex)
         {
-            var message = ex.GetBaseException().Message;
+            var cause = ex.GetBaseException();
+            var message = cause is PathTooLongException ? WindowsPath.TooLong().Message : cause.Message;
             status.Text = "Action stopped";
             MessageBox.Show(this, message, "Dressmaker Save Recovery", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
@@ -190,7 +192,7 @@ internal sealed class RecoveryWindow : Form
         var choose = ActionButton("Choose save…", ChooseSave, true);
         choose.Margin = new Padding(0, 17, 0, 20);
         content.Controls.Add(choose);
-        var tip = Copy("If you still have the missing fabric pack, reinstalling it can bring back the original print.");
+        var tip = Copy("If you still have the missing pack, reinstalling it can bring back the original design.");
         tip.AutoSize = true;
         tip.Margin = Padding.Empty;
         content.Controls.Add(tip);
@@ -204,7 +206,7 @@ internal sealed class RecoveryWindow : Form
             AccessibleName = "Sewing notions", Margin = new Padding(4, 8, 4, 8) };
         sheet.Controls.Add(illustration, 1, 0);
         sheet.SetRowSpan(illustration, 3);
-        status.Text = "Windows · Legacy fabric recovery";
+        status.Text = "Windows · Legacy saves";
     }
 
     private string ShowGameFolderPicker()
@@ -272,6 +274,11 @@ internal sealed class RecoveryWindow : Form
             LocateGamePage(file, "This Dressmaker installation is unsupported by this preview. You can choose another copy.");
             return;
         }
+        catch (PathTooLongException)
+        {
+            LocateGamePage(file, WindowsPath.TooLong().Message);
+            return;
+        }
         catch (IOException)
         {
             LocateGamePage(file, "The selected folder is missing required game files or could not be read. Choose the Dressmaker installation folder.");
@@ -296,15 +303,37 @@ internal sealed class RecoveryWindow : Form
 
     private void ReviewPage()
     {
-        ResetPage("Review fabrics");
+        ResetPage("Review save");
+        var tabs = new TabControl { Dock = DockStyle.Fill, AccessibleName = "Save categories" };
+        page.Controls.Add(tabs);
+        var fabricTab = new TabPage("Fabrics") { BackColor = Paper, Padding = new Padding(7) };
+        tabs.TabPages.Add(fabricTab);
+        BuildFabricTab(fabricTab);
+        int firstPopulated = 0;
+        foreach (string category in new[] { "Pattern", "Accessory", "Quest" })
+        {
+            BuildContentTab(tabs, category);
+            if (review.Choices.Count == 0 && firstPopulated == 0 &&
+                (review.OtherContent.Any(c => c.Category == category) || review.ContentScan.ReviewProblem(category) != null))
+                firstPopulated = tabs.TabPages.Count - 1;
+        }
+        tabs.SelectedIndex = firstPopulated;
+        tabs.SelectedIndexChanged += delegate { UpdateReviewStatus(); };
+        actions.Controls.Add(ActionButton("Create recovered copy…", CreateCopy, true));
+        actions.Controls.Add(ActionButton("Choose another save…", ChooseSave));
+        UpdateReviewStatus();
+    }
+
+    private void BuildFabricTab(TabPage tab)
+    {
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
-        page.Controls.Add(body);
+        tab.Controls.Add(body);
         body.Controls.Add(Copy(review.Choices.Count == 0 ?
-            "All fabric references match this build’s stock catalog. You can export an unchanged copy." :
+            "All fabric references match this build’s stock catalog." :
             "Every custom fabric starts on Keep. Mark a fabric missing only when you want to remove its rolls and replace it on dresses and swatches."), 0, 0);
         list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false,
                               ForeColor = Ink, BackColor = PageColor, BorderStyle = BorderStyle.FixedSingle,
@@ -355,9 +384,108 @@ internal sealed class RecoveryWindow : Form
             RefreshRows();
         };
         if (list.Items.Count > 0) list.Items[0].Selected = true;
-        actions.Controls.Add(ActionButton("Create recovered copy…", CreateCopy, true));
-        actions.Controls.Add(ActionButton("Choose another save…", ChooseSave));
         Selection();
+    }
+
+    private void BuildContentTab(TabControl tabs, string category)
+    {
+        string plural = category == "Accessory" ? "Accessories" : category + "s";
+        var tab = new TabPage(plural) { BackColor = Paper, Padding = new Padding(7) };
+        tabs.TabPages.Add(tab);
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
+        body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+        tab.Controls.Add(body);
+        var choices = review.OtherContent.Where(c => c.Category == category).ToList();
+        string problem = review.ContentScan.ReviewProblem(category);
+        string guide;
+        if (problem != null) guide = "This section could not be reviewed. Its entries are protected. " + problem;
+        else if (choices.Count == 0) guide = "No custom " + plural.ToLowerInvariant() + " found in the reviewed fields of this save.";
+        else if (category == "Pattern") guide = "You can remove an unused pattern unlock. A dress, cutout or sketchbook preview keeps the pattern that gives it its shape.";
+        else if (category == "Accessory") guide = "Choose an accessory only if you want to remove its inventory, placements and accessory swatches from the recovered copy.";
+        else guide = "Story packs can use earlier commission outcomes to unlock later ones. Select a quest to see its saved progress and recovery options.";
+        var intro = Copy(guide);
+        intro.AutoSize = true;
+        intro.Margin = new Padding(3, 6, 3, 9);
+        body.Controls.Add(intro, 0, 0);
+        var items = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true,
+            MultiSelect = false, HideSelection = false, AccessibleName = plural, ForeColor = Ink, BackColor = PageColor };
+        items.Columns.Add(category, 280);
+        items.Columns.Add("Saved uses", 120);
+        items.Columns.Add("Action", 220);
+        items.ClientSizeChanged += delegate {
+            int width = Math.Max(360, items.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);
+            items.Columns[0].Width = width / 2;
+            items.Columns[1].Width = width / 5;
+            items.Columns[2].Width = width - width / 2 - width / 5;
+        };
+        foreach (var choice in choices)
+            items.Items.Add(new ListViewItem(new[] { choice.Name, choice.Uses.Count.ToString(), choice.Decision }) { Tag = choice });
+        body.Controls.Add(items, 0, 1);
+        bool questTab = category == "Quest";
+        var action = new CheckBox { Text = questTab ? "Create an archive reference for this commission" :
+            "Remove from recovered copy", AutoSize = true, Enabled = false, Margin = new Padding(4, 8, 0, 7) };
+        body.Controls.Add(action, 0, 2);
+        var info = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+            AccessibleName = category + " details", BackColor = PageColor, ForeColor = Ink };
+        body.Controls.Add(info, 0, 3);
+        bool syncing = false;
+        Action show = delegate {
+            var row = items.SelectedItems.Cast<ListViewItem>().FirstOrDefault();
+            var item = row == null ? null : (ContentChoice)row.Tag;
+            syncing = true;
+            action.Enabled = item != null && (questTab ? item.ArchiveReference != null : item.CanRemove);
+            action.Checked = item != null && (questTab ? item.IncludeArchiveReference : item.Remove);
+            syncing = false;
+            if (item == null) { info.Clear(); return; }
+            var lines = new List<string>();
+            if (item.PackName != null) lines.Add("Recorded pack  " + item.PackName);
+            if (questTab)
+            {
+                lines.Add(item.StoryPack != null ? "Cached story pack: " + item.StoryPack :
+                    "A matching commission could not be confirmed in this installation’s story cache.");
+                if (item.ArchiveReference != null)
+                    lines.Add("If the pack and its cache are gone, Yuuma’s loader 0.8.0 can use an archive reference to reopen this dress. The entry uses Rose as its stand-in client. Reinstall the original pack for its client, dialogue and future visits.");
+                else if (item.StoryPack == null)
+                    lines.Add("This commission needs its original story pack or cache.");
+            }
+            if (category == "Pattern" && !item.CanRemove)
+                lines.Add("Reinstall the pattern pack to recover the original cut. A different shape can have different panels and seams.");
+            if (category == "Accessory" && !item.CanRemove)
+                lines.Add("A sketchbook swatch uses both this accessory and a fabric. Keep the swatch by leaving this accessory in place.");
+            foreach (var use in item.Uses) lines.Add(ContentChoice.DescribeUse(use));
+            lines.Add("");
+            lines.Add("Saved ID  " + item.Guid);
+            info.Lines = lines.ToArray();
+        };
+        items.SelectedIndexChanged += delegate { show(); };
+        action.CheckedChanged += delegate {
+            if (syncing || items.SelectedItems.Count == 0) return;
+            var row = items.SelectedItems[0];
+            var choice = (ContentChoice)row.Tag;
+            if (questTab)
+            {
+                if (choice.ArchiveReference == null) return;
+                choice.IncludeArchiveReference = action.Checked;
+            }
+            else
+            {
+                if (!choice.CanRemove) return;
+                choice.Remove = action.Checked;
+            }
+            row.SubItems[2].Text = choice.Decision;
+            UpdateReviewStatus();
+        };
+        if (items.Items.Count > 0) items.Items[0].Selected = true;
+    }
+
+    private void UpdateReviewStatus()
+    {
+        int count = review.Choices.Count(c => c.Missing) + review.OtherContent.Count(c => c.Remove || c.IncludeArchiveReference);
+        status.Text = String.Format("{0}  ·  Build {1}  ·  {2} {3} marked for recovery",
+            Path.GetFileName(review.SourcePath), review.Catalog.BuildId, count, count == 1 ? "item" : "items");
     }
 
     private FabricChoice Selected { get { return list.SelectedItems.Count == 0 ? null : (FabricChoice)list.SelectedItems[0].Tag; } }
@@ -384,8 +512,7 @@ internal sealed class RecoveryWindow : Form
                 "Keep entire pack" : "Mark pack missing";
             details.Text = f == null ? "" : f.SavedName + Environment.NewLine +
                 String.Join(Environment.NewLine, f.Uses.Select(FabricChoice.FormatUse));
-            status.Text = String.Format("{0}  ·  Build {1}  ·  {2} of {3} custom fabrics marked missing",
-                Path.GetFileName(review.SourcePath), review.Catalog.BuildId, review.Choices.Count(c => c.Missing), review.Choices.Count);
+            UpdateReviewStatus();
         }
         finally { updating = false; }
     }
@@ -422,6 +549,7 @@ internal sealed class RecoveryWindow : Form
         UseWaitCursor = true;
         export = review.Export(Path.Combine(parent, name), SteamInstallation.SaveRoot);
         trialPlaced = false;
+        archiveReferencesInstalled = false;
         ResultPage();
     }
 
@@ -432,7 +560,11 @@ internal sealed class RecoveryWindow : Form
         string account = SteamInstallation.ConfirmedAccount(saveRoot);
         var slots = WindowsSaveSlots.Inspect(saveRoot, account);
         var free = slots.Where(s => s.Eligible).ToArray();
-        var body = new TableLayoutPanel { Dock = DockStyle.Top, Height = 246, ColumnCount = 1, RowCount = 4 };
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, ColumnCount = 1, RowCount = 4 };
+        body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         body.Controls.Add(Copy("Your original, recovered save and change report are in this folder.", true));
         body.Controls.Add(new TextBox { Text = export.DirectoryPath, ReadOnly = true, Dock = DockStyle.Fill });
         string message = trialPlaced ? "The copy is in its own slot. Open Dressmaker to try the recovered dress." :
@@ -440,9 +572,23 @@ internal sealed class RecoveryWindow : Form
              (slots.All(s => s.State == WindowsSaveSlots.SlotState.Occupied) ?
                 "All three slots are occupied. Your exported copy is available in the folder above." :
                 "An empty slot could not be verified for this Steam account. Your exported copy is available in the folder above."));
-        body.Controls.Add(Copy(message));
-        var choices = new FlowLayoutPanel { Dock = DockStyle.Fill };
-        if (!trialPlaced)
+        if (export.HasStoryReferences)
+            message += archiveReferencesInstalled ? " Your archive references are installed." :
+                " Close Dressmaker and install the archive references before opening the slot. They apply to all slots in this installation. Restore the real pack before playing another slot with the same commission still active.";
+        if (review.OtherContent.Any(c => c.Category == "Quest" && !c.IncludeArchiveReference))
+            message += " Each custom commission without an archive reference needs its own story pack or cache. One missing definition can prevent the slot from opening.";
+        var instructions = Copy(message);
+        instructions.AutoSize = true;
+        instructions.Margin = new Padding(3, 12, 3, 12);
+        body.Controls.Add(instructions);
+        var choices = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true };
+        if (export.HasStoryReferences && !archiveReferencesInstalled)
+            choices.Controls.Add(ActionButton("Install archive references", delegate {
+                RecoveryFiles.InstallStoryReferences(export);
+                archiveReferencesInstalled = true;
+                ResultPage();
+            }, true));
+        if (!trialPlaced && (!export.HasStoryReferences || archiveReferencesInstalled))
             foreach (var slot in free)
             {
                 int index = slot.Index;

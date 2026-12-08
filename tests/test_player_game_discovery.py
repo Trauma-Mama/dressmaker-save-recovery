@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP_NAME = "Dressmaker Save Recovery.exe"
 
 
-class PlayerGameDiscoveryTests(unittest.TestCase):
+class PackagedPlayerCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         game = os.getenv("DRESSMAKER_GAME_DIRECTORY")
@@ -47,6 +47,8 @@ class PlayerGameDiscoveryTests(unittest.TestCase):
                         "/r:System.Windows.Forms.dll", ROOT / "tests/hosted/WindowsPlayerCheck.cs"],
                        check=True, capture_output=True, text=True)
 
+
+class PlayerGameDiscoveryTests(PackagedPlayerCase):
     def setUp(self):
         self.folder = self.root / self._testMethodName
         self.steam = self.folder / "Steam"

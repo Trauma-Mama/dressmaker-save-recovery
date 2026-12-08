@@ -4,13 +4,21 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 
-/// <summary>Verified stock Fabric identities from a supported Windows game installation.</summary>
+/// <summary>Stock save references from a verified Windows game installation.</summary>
 public sealed class WindowsCatalog
 {
     public int BuildId { get; private set; }
     public string GameRoot { get; private set; }
     public string ManagedDirectory { get; private set; }
     public Dictionary<string, string> Fabrics { get; private set; }
+    private readonly Dictionary<string, Dictionary<string, string>> stock =
+        new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+
+    public bool ContainsContent(string category, string guid)
+    {
+        Dictionary<string, string> items;
+        return stock.TryGetValue(category, out items) && items.ContainsKey(guid);
+    }
     private readonly Dictionary<string, byte[]> readerImages =
         new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
 
@@ -18,10 +26,11 @@ public sealed class WindowsCatalog
     {
         internal readonly int Id, CodeSize, ResourcesSize;
         internal readonly string ScriptsHash, CodeHash, ResourcesHash;
-        internal readonly int[] NameOffsets;
+        internal readonly int[] FabricOffsets, PatternOffsets, AccessoryOffsets, QuestOffsets;
 
         internal Build(int id, string scriptsHash, int codeSize, string codeHash,
-            int resourcesSize, string resourcesHash, int[] nameOffsets)
+            int resourcesSize, string resourcesHash, int[] fabrics, int[] patterns,
+            int[] accessories, int[] quests)
         {
             Id = id;
             ScriptsHash = scriptsHash;
@@ -29,7 +38,10 @@ public sealed class WindowsCatalog
             CodeHash = codeHash;
             ResourcesSize = resourcesSize;
             ResourcesHash = resourcesHash;
-            NameOffsets = nameOffsets;
+            FabricOffsets = fabrics;
+            PatternOffsets = patterns;
+            AccessoryOffsets = accessories;
+            QuestOffsets = quests;
         }
     }
 
@@ -57,26 +69,32 @@ public sealed class WindowsCatalog
         catalog.ReadReaderImage("netstandard", 90112, "6ae62e082dc494a2433984177f60ca4db5fae69b1f360a8b33754172b310b8c5");
         catalog.ReadReaderImage("UnityEngine.CoreModule", 1985960, "87c477b3cc51be64d1491234c5d508ed740d6b38a4e3652c5d093cf048b779b5");
 
-        var fabrics = new Dictionary<string, string>(StringComparer.Ordinal);
         using (var file = File.OpenRead(Path.Combine(data, "resources.assets")))
         using (var reader = new BinaryReader(file, new UTF8Encoding(false, true)))
         {
             Verify(file, build.ResourcesSize, build.ResourcesHash);
-            // These offsets were derived by following m_Script to Fabric in Assembly-CSharp.
-            // The file hash covers both those type records and the referenced byte ranges.
-            foreach (int nameOffset in build.NameOffsets)
-            {
-                file.Position = nameOffset;
-                string name = ReadUnityString(reader);
-                string guid = ReadUnityString(reader);
-                if (name.Length == 0 || !IsGuid(guid) || fabrics.ContainsKey(guid))
-                    throw new InvalidDataException("Invalid stock fabric identity in the verified catalog.");
-                fabrics.Add(guid, name);
-            }
+            catalog.ReadCategory(reader, "Fabric", build.FabricOffsets);
+            catalog.ReadCategory(reader, "Pattern", build.PatternOffsets);
+            catalog.ReadCategory(reader, "Accessory", build.AccessoryOffsets);
+            catalog.ReadCategory(reader, "Quest", build.QuestOffsets);
         }
-        if (fabrics.Count != 670) throw new InvalidDataException("Expected 670 verified stock fabrics.");
-        catalog.Fabrics = fabrics;
+        catalog.Fabrics = catalog.stock["Fabric"];
         return catalog;
+    }
+
+    private void ReadCategory(BinaryReader reader, string category, int[] offsets)
+    {
+        var items = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (int offset in offsets)
+        {
+            reader.BaseStream.Position = offset;
+            string name = ReadUnityString(reader);
+            string guid = ReadUnityString(reader);
+            if (name.Length == 0 || !IsGuid(guid) || items.ContainsKey(guid))
+                throw new InvalidDataException("Invalid stock " + category + " identity in the verified catalog.");
+            items.Add(guid, name);
+        }
+        stock.Add(category, items);
     }
 
     private void ReadReaderImage(string name, int size, string expectedHash)
@@ -103,7 +121,7 @@ public sealed class WindowsCatalog
         int length = reader.ReadInt32();
         var stream = reader.BaseStream;
         if (length < 0 || length > 65536 || length > stream.Length - stream.Position)
-            throw new InvalidDataException("Invalid stock fabric string length.");
+            throw new InvalidDataException("Invalid stock asset string length.");
         byte[] bytes = reader.ReadBytes(length);
         if (bytes.Length != length) throw new EndOfStreamException();
         stream.Position = (stream.Position + 3) & ~3L;

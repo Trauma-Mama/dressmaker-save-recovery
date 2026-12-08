@@ -1,4 +1,4 @@
-"""Read the vanilla Fabric GUID/name catalog from hash-identified Windows builds.
+"""Read stock save references from hash-identified Windows builds.
 
 Pass the installed Dressmaker_Data directory to load_vanilla_fabrics(). The
 returned names are the Unity asset names written into saves. No game code runs.
@@ -41,6 +41,12 @@ _SCRIPT_FILE_SIZE = 7203384
 _FRAMEWORK = (372736, "c9739ac0f6d7db58596b80e20f968118f0e83d4e992da8c1ecbf95e2ec031460")
 _MONO_BEHAVIOUR = 114
 _MONO_SCRIPT = 115
+_SCRIPT_CATEGORIES = {
+    "Fabric": "Fabric", "AccessoryDefinition": "Accessory", "QuestDefinition": "Quest",
+    "BodiceDefinition": "Pattern", "CollarDefinition": "Pattern",
+    "SleeveDefinition": "Pattern", "SkirtDefinition": "Pattern",
+}
+_COUNTS = {"Fabric": 670, "Pattern": 178, "Accessory": 458, "Quest": 97}
 
 
 @contextmanager
@@ -128,19 +134,26 @@ def _index(data):
     return objects, externals
 
 
-def _fabric_script_id(data, objects):
+def _content_scripts(data, objects):
+    scripts = {}
+    found = set()
     for path_id, obj in objects.items():
         if obj.class_id != _MONO_SCRIPT:
             continue
         name, pos = _string(data, obj.start, obj.end)
-        if name == "Fabric":
+        if name in _SCRIPT_CATEGORIES:
             # MonoScript stores execution order and a Hash128 before its class.
             class_name, pos = _string(data, pos + 20, obj.end)
             namespace, pos = _string(data, pos, obj.end)
             assembly, _ = _string(data, pos, obj.end)
-            if (class_name, namespace, assembly) == ("Fabric", "", "Assembly-CSharp"):
-                return path_id
-    raise ValueError("Dressmaker's Fabric MonoScript is missing")
+            if (class_name, namespace, assembly) == (name, "", "Assembly-CSharp"):
+                if name in found:
+                    raise ValueError(f"Duplicate Dressmaker MonoScript: {name}")
+                found.add(name)
+                scripts[path_id] = _SCRIPT_CATEGORIES[name]
+    if found != _SCRIPT_CATEGORIES.keys():
+        raise ValueError("Missing Dressmaker MonoScripts: " + ", ".join(sorted(_SCRIPT_CATEGORIES.keys() - found)))
+    return scripts
 
 
 class VerifiedCatalog(NamedTuple):
@@ -148,39 +161,58 @@ class VerifiedCatalog(NamedTuple):
     fabrics: dict[str, str]
 
 
-def load_verified_catalog(game_data_dir: str | Path) -> VerifiedCatalog:
+class ContentCatalog(NamedTuple):
+    build: _Build
+    script_hash: str
+    names: dict[str, dict[str, str]]
+    offsets: dict[str, list[int]]
+
+
+def load_content_catalog(game_data_dir: str | Path) -> ContentCatalog:
     """Identify the build and verify its assembly/asset combination before extraction.
     An unfamiliar file raises ValueError. Missing or unreadable files raise OSError.
     """
     directory = Path(game_data_dir)
     script_path = directory / "globalgamemanagers.assets"
     with _mapped_file(script_path, _SCRIPT_FILE_SIZE) as scripts:
-        build = _BUILDS.get(hashlib.sha256(scripts).hexdigest())
+        script_hash = hashlib.sha256(scripts).hexdigest()
+        build = _BUILDS.get(script_hash)
         if build is None:
             raise ValueError(f"{script_path} does not match the verified Windows game files")
         script_objects, _ = _index(scripts)
-        fabric_script = _fabric_script_id(scripts, script_objects)
+        categories = _content_scripts(scripts, script_objects)
     for name, expected in (("Assembly-CSharp.dll", build.game_code), ("Framework.dll", _FRAMEWORK)):
         with _verified_file(directory / "Managed" / name, expected, build):
             pass
     with _verified_file(directory / "resources.assets", build.resources, build) as assets:
         objects, externals = _index(assets)
         script_file = externals.index("globalgamemanagers.assets") + 1
-        fabrics = {}
+        names = {category: {} for category in _COUNTS}
+        offsets = {category: [] for category in _COUNTS}
         for obj in objects.values():
             if obj.class_id != _MONO_BEHAVIOUR:
                 continue
             # m_GameObject PPtr (12 bytes), m_Enabled (4 aligned), m_Script PPtr.
-            if struct.unpack_from("<iq", assets, obj.start + 16) != (script_file, fabric_script):
+            file_id, script_id = struct.unpack_from("<iq", assets, obj.start + 16)
+            if file_id != script_file or script_id not in categories:
                 continue
-            name, pos = _string(assets, obj.start + 28, obj.end)
+            category = categories[script_id]
+            offset = obj.start + 28
+            name, pos = _string(assets, offset, obj.end)
             guid, _ = _string(assets, pos, obj.end)
-            if not re.fullmatch(r"[0-9a-f]{32}", guid) or guid in fabrics or not name:
-                raise ValueError(f"Invalid or duplicate Fabric identity for {name!r}")
-            fabrics[guid] = name
-    if len(fabrics) != 670:
-        raise ValueError(f"Expected 670 verified Fabric assets, found {len(fabrics)}")
-    return VerifiedCatalog(build.id, fabrics)
+            if not re.fullmatch(r"[0-9a-f]{32}", guid) or guid in names[category] or not name:
+                raise ValueError(f"Invalid or duplicate {category} identity for {name!r}")
+            names[category][guid] = name
+            offsets[category].append(offset)
+    for category, expected in _COUNTS.items():
+        if len(names[category]) != expected:
+            raise ValueError(f"Expected {expected} verified {category} assets, found {len(names[category])}")
+    return ContentCatalog(build, script_hash, names, offsets)
+
+
+def load_verified_catalog(game_data_dir: str | Path) -> VerifiedCatalog:
+    catalog = load_content_catalog(game_data_dir)
+    return VerifiedCatalog(catalog.build.id, catalog.names["Fabric"])
 
 
 def load_vanilla_fabrics(game_data_dir: str | Path) -> dict[str, str]:

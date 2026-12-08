@@ -11,8 +11,8 @@ using System.Web.Script.Serialization;
 internal sealed class FabricChoice
 {
     public string Guid;
-    public string Name;
     public string SavedName;
+    public string Name { get { return RecoveryReview.FriendlyName(SavedName); } }
     public string PackId;
     public string PackName;
     public List<LegacyFabricRecovery.FabricUse> Uses;
@@ -63,6 +63,35 @@ internal sealed class FabricChoice
     }
 }
 
+internal sealed class ContentChoice
+{
+    public string Category, Guid, Reference, PackName, StoryPack;
+    public ArchivedQuestReference ArchiveReference;
+    public bool IncludeArchiveReference { get; set; }
+    public List<LegacyContentScan.Use> Uses;
+    public bool Remove { get; set; }
+    public string Name { get { return RecoveryReview.FriendlyName(Reference); } }
+    public bool CanRemove { get { return Uses.All(u => u.Removable); } }
+    public string Decision
+    {
+        get
+        {
+            if (IncludeArchiveReference) return "Keep with archive reference";
+            return Remove ? "Remove" : CanRemove ? "Keep" : "Keep · protected";
+        }
+    }
+
+    public static string DescribeUse(LegacyContentScan.Use use)
+    {
+        if (use.Category == "Quest") return use.Explanation;
+        var match = Regex.Match(use.Path, @"^\$\.(completedQuests|activeCommissions|orphanedCutouts)\[(\d+)\]");
+        if (!match.Success) return use.Explanation;
+        string name = match.Groups[1].Value == "completedQuests" ? "Completed commission" :
+                      match.Groups[1].Value == "activeCommissions" ? "Active commission" : "Saved cutout";
+        return name + " " + (Int32.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) + 1) + " · " + use.Explanation;
+    }
+}
+
 internal sealed class RecoveryReview
 {
     public const string WhiteCotton = "fe4923c2e8582e8478682e1b7e8719a1";
@@ -70,14 +99,17 @@ internal sealed class RecoveryReview
     public readonly string SourcePath;
     public readonly string SourceSha256;
     public readonly List<FabricChoice> Choices;
+    public readonly List<ContentChoice> OtherContent;
+    public readonly LegacyContentScan ContentScan;
     private readonly string original;
     private readonly string packFileHash;
+    private readonly string packFallbackHash;
 
     public RecoveryReview(string source, WindowsCatalog catalog)
     {
         Catalog = catalog;
-        SourcePath = Path.GetFullPath(source);
-        byte[] bytes = File.ReadAllBytes(SourcePath);
+        SourcePath = WindowsPath.FullPath(source);
+        byte[] bytes = RecoveryFiles.ReadSaveBytes(SourcePath);
         using (var sha = SHA256.Create())
             SourceSha256 = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
         int start = bytes.Length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
@@ -85,19 +117,51 @@ internal sealed class RecoveryReview
         var uses = LegacyFabricRecovery.Analyze(original, catalog.Fabrics.ContainsKey);
         Choices = uses.Where(u => !u.Available).GroupBy(u => u.Guid)
             .Select(g => new FabricChoice {
-                Guid = g.Key, SavedName = g.First().Reference, Name = FriendlyName(g.First().Reference),
+                Guid = g.Key, SavedName = g.Select(u => u.Reference).FirstOrDefault(r => r.Contains(",")) ?? g.Key,
                 Uses = g.ToList(), ReplacementGuid = WhiteCotton
-            }).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        using (var file = RecoveryFiles.OpenPackFile(SourcePath + ".moddata.json"))
+            }).ToList();
+        ContentScan = new LegacyContentScan(original, catalog.ContainsContent, true);
+        OtherContent = ContentScan.Uses.GroupBy(u => new { u.Category, u.Guid })
+            .Select(g => new ContentChoice { Category = g.Key.Category, Guid = g.Key.Guid,
+                Reference = g.Select(u => u.Reference).FirstOrDefault(r => r.Contains(",")) ?? g.Key.Guid,
+                Uses = g.ToList() })
+            .OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var storyCache = new QuestStoryCache(catalog.GameRoot);
+        var quests = OtherContent.Where(c => c.Category == "Quest").ToList();
+        foreach (var quest in quests)
         {
-            if (file == null) return;
-            packFileHash = RecoveryFiles.Digest(file);
-            file.Position = 0;
-            ReadPackNames(file);
+            foreach (string reference in quest.Uses.Select(u => u.Reference).Distinct())
+            {
+                int comma = reference.IndexOf(',');
+                if (comma < 0) continue;
+                var match = storyCache.Find(quest.Guid, reference.Substring(comma + 1));
+                if (match == null) continue;
+                quest.StoryPack = match.PackId;
+                break;
+            }
         }
+        if (quests.Any(q => q.StoryPack == null))
+        {
+            var references = ArchivedQuestReference.ForSave(ContentScan);
+            foreach (var quest in quests.Where(q => q.StoryPack == null))
+                references.TryGetValue(quest.Guid, out quest.ArchiveReference);
+        }
+        string sidecar = RecoveryFiles.PackPathForSave(SourcePath);
+        using (var file = RecoveryFiles.OpenPackFile(sidecar))
+        using (var fallback = RecoveryFiles.OpenPackFile(sidecar + ".bak"))
+        {
+            if (fallback != null) packFallbackHash = RecoveryFiles.Digest(fallback);
+            if (file != null)
+            {
+                packFileHash = RecoveryFiles.Digest(file);
+                file.Position = 0;
+                ReadPackNames(file);
+            }
+        }
+        Choices.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name));
     }
 
-    // The loader records which pack owned a fabric when the player saved.
+    // A loader sidecar can identify the pack that supplied an item when this save was written.
     private void ReadPackNames(FileStream file)
     {
         const int maxBytes = 8 * 1024 * 1024;
@@ -116,19 +180,29 @@ internal sealed class RecoveryReview
         {
             PackItem item;
             if (data.content.TryGetValue(fabric.Guid, out item) && item != null && item.kind == "fabrics" &&
-                !String.IsNullOrWhiteSpace(item.owner) && fabric.SavedName == fabric.Guid + "," + item.name)
+                !String.IsNullOrWhiteSpace(item.owner) && fabric.Uses.Any(u => u.Reference == fabric.Guid + "," + item.name))
             {
+                fabric.SavedName = fabric.Guid + "," + item.name;
                 fabric.PackId = item.owner;
                 fabric.PackName = String.IsNullOrWhiteSpace(item.modName) ? item.owner : item.modName;
             }
         }
+        foreach (var choice in OtherContent.Where(c => c.Category == "Pattern" || c.Category == "Accessory"))
+        {
+            PackItem item;
+            string kind = choice.Category == "Pattern" ? "garmentComponents" : "accessories";
+            if (data.content.TryGetValue(choice.Guid, out item) && item != null && item.kind == kind &&
+                !String.IsNullOrWhiteSpace(item.owner) && choice.Uses.Any(u => u.Reference == choice.Guid + "," + item.name))
+                choice.PackName = String.IsNullOrWhiteSpace(item.modName) ? item.owner : item.modName;
+        }
     }
 
-    private void VerifyPackFile(Stream file)
+    private void VerifyPackFiles(Stream file, Stream fallback)
     {
         string currentHash = file == null ? null : RecoveryFiles.Digest(file);
-        if (currentHash != packFileHash)
-            throw new IOException("The mod loader’s pack information changed. Choose the save again to review its fabrics.");
+        string fallbackHash = fallback == null ? null : RecoveryFiles.Digest(fallback);
+        if (currentHash != packFileHash || fallbackHash != packFallbackHash)
+            throw new IOException("The mod loader’s pack information changed. Choose the save again to review your choices.");
     }
 
     public class Sidecar { public Dictionary<string, PackItem> content { get; set; } }
@@ -155,7 +229,16 @@ internal sealed class RecoveryReview
             c => c.Guid, c => c.ReplacementGuid + "," + Catalog.Fabrics[c.ReplacementGuid]);
         List<string> changes;
         string candidate = LegacyFabricRecovery.RepairSelected(original, Catalog.Fabrics.ContainsKey, selected, out changes);
+        var removals = OtherContent.Where(c => c.Remove).Select(c => c.Category + ":" + c.Guid).ToArray();
+        if (removals.Length > 0)
+        {
+            var scan = changes.Count == 0 ? ContentScan : new LegacyContentScan(candidate, Catalog.ContainsContent, true);
+            List<string> removed;
+            candidate = scan.RemoveSelected(removals, out removed);
+            changes.AddRange(removed);
+        }
         var report = new StringBuilder();
+        var storyManifests = new Dictionary<string, string>(StringComparer.Ordinal);
         report.AppendLine("Fabric choices for Windows build " + Catalog.BuildId);
         report.AppendLine();
         foreach (var choice in Choices)
@@ -176,10 +259,28 @@ internal sealed class RecoveryReview
             }
         }
         report.AppendLine();
+        foreach (var choice in OtherContent)
+        {
+            report.AppendLine(choice.Category + " · " + choice.Reference + " · " + choice.Decision);
+            if (choice.PackName != null) report.AppendLine("  Recorded pack: " + choice.PackName);
+            if (choice.StoryPack != null) report.AppendLine("  Cached story pack: " + choice.StoryPack + " (at review)");
+            if (choice.IncludeArchiveReference)
+            {
+                var reference = choice.ArchiveReference;
+                if (reference == null) throw new InvalidOperationException("This commission needs its original story pack or cache.");
+                storyManifests.Add(reference.FolderName, reference.Manifest);
+                report.AppendLine("  Archive reference for " + reference.FullName + ". The recovered save keeps the original commission ID and outcome.");
+            }
+            foreach (var use in choice.Uses) report.AppendLine("  " + use.Path + " · " + use.Explanation);
+        }
+        foreach (string category in new[] { "Pattern", "Accessory", "Quest" })
+            if (ContentScan.ReviewProblem(category) != null)
+                report.AppendLine(category + " review unavailable. " + ContentScan.ReviewProblem(category));
         report.AppendLine("Changed save references: " + changes.Count);
         foreach (string change in changes) report.AppendLine(change);
         if (changes.Count == 0) report.AppendLine("The recovered save is an exact copy of the original.");
         return RecoveryFiles.Export(SourcePath, SourceSha256, candidate, LegacyFabricRecovery.ThumbnailGuids(original),
-                                    report.ToString(), destination, Catalog.GameRoot, saveRoot, null, VerifyPackFile);
+                                    report.ToString(), destination, Catalog.GameRoot, saveRoot, null, VerifyPackFiles,
+                                    storyManifests);
     }
 }

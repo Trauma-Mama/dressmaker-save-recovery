@@ -1,5 +1,5 @@
 name: Report a recovery result
-description: Share a reproducible failure or a verified recovery with a fabric pack.
+description: Report what happened when you tried to recover a legacy Dressmaker save.
 title: "Recovery result: "
 body:
   - type: input
@@ -10,10 +10,15 @@ body:
     validations:
       required: true
   - type: input
+    id: version
+    attributes:
+      label: Save Recovery version
+      description: Include the version on the Windows ZIP or the commit you built.
+  - type: input
     id: pack
     attributes:
-      label: Fabric pack and mod loader versions
-      description: Include the name of the missing fabric or its ID if you know it.
+      label: Content pack and mod loader versions
+      description: Include the missing item or commission name and the review tab you used.
   - type: textarea
     id: result
     attributes:
