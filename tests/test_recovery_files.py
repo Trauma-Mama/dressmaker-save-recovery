@@ -11,6 +11,7 @@ import unittest
 
 PHOTO = "ab" * 16
 MISSING = "cd" * 16
+ACCOUNT = "76561198000000001"
 
 
 @unittest.skipUnless(os.name == "nt", "Windows filesystem semantics")
@@ -31,7 +32,8 @@ class RecoveryFileTests(unittest.TestCase):
         csc = str(Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe")
         sources = [*sorted((root / "integration").glob("*.cs")), "player/WindowsCatalog.cs",
                    "player/WindowsCatalogIndex.g.cs", "player/WindowsSaveSlots.cs", "player/WindowsPath.cs",
-                   "player/RecoveryFiles.cs", "player/RecoveryReview.cs", "player/QuestStoryCache.cs", "player/ArchivedQuestReference.cs",
+                   "player/RecoveryFiles.cs", "player/RecoveryFiles.Trials.cs", "player/RecoveryReview.cs",
+                   "player/QuestStoryCache.cs", "player/ArchivedQuestReference.cs",
                    "tests/hosted/RecoveryFilesCheck.cs"]
         subprocess.run([csc, "/nologo", f"/out:{cls.driver}", "/r:System.Web.Extensions.dll",
                         f"/r:{managed / 'Framework.dll'}", f"/r:{managed / 'netstandard.dll'}",
@@ -74,6 +76,19 @@ class RecoveryFileTests(unittest.TestCase):
         self.assertFalse(list(self.root.rglob(".dressmaker-recovery-*")))
         return result
 
+    def trial(self, mode, *args, account=ACCOUNT, dest=None, expected=0):
+        result = subprocess.run([*self.command(mode, dest=dest), account, *args],
+                                capture_output=True, text=True, timeout=35)
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return result.stdout
+
+    def interrupt(self, checkpoint):
+        self.trial("trial-interrupt", "1", checkpoint, expected=86)
+        record, = json.loads(self.trial("trial-inspect"))
+        self.assertEqual(record["SlotIndex"], 1)
+        self.assertTrue(record["CanResume"], record["Message"])
+        return record["TransactionId"]
+
     def test_export_and_trial_preserve_evidence_and_use_only_referenced_pngs(self):
         original = self.src.read_bytes()
         result = self.execute("install")
@@ -105,7 +120,22 @@ class RecoveryFileTests(unittest.TestCase):
         self.assertFalse((self.live / "player1.json.moddata.json").exists())
 
     def test_named_save_backup_uses_its_own_plugin_generation(self):
-        self.src = self.src.with_suffix(".json.bak")
+        self.check_named_backup(".json.bak")
+
+    def test_mixed_case_backup_uses_rotated_companion_even_with_conflicting_active_files(self):
+        self.check_named_backup(".JSON.BaK")
+
+    def test_backup_without_its_rotated_companion_keeps_unrelated_generations_out(self):
+        self.src = self.src.with_suffix(".JSON.BAK")
+        self.src.write_bytes(self.candidate.read_bytes())
+        self.src.with_name(self.src.name + ".moddata.json").write_bytes(b"unrelated renamed file")
+        self.execute("pack-install")
+        self.assertTrue(self.sidecar.is_file())
+        for folder in (self.dest / "original", self.dest / "recovered", self.live):
+            self.assertFalse(list(folder.glob("*.moddata.json*")))
+
+    def check_named_backup(self, suffix):
+        self.src = self.src.with_suffix(suffix)
         guid = "de" * 16
         original = json.dumps({"FILE_FORMAT": 1, "gold": 250, "completedQuests": [],
                                "activeCommissions": [], "unlockedFabrics": [guid + ",CottonPrint"]}).encode()
@@ -128,7 +158,7 @@ class RecoveryFileTests(unittest.TestCase):
         self.assertEqual(companion.read_bytes(), data)
         self.assertEqual(json.loads((self.live / "player1.json").read_bytes())["unlockedFabrics"], [])
         self.assertIn("player2.json.moddata.json.bak as player.json.moddata.json",
-                      (self.dest / "report.txt").read_text(encoding="utf-8"))
+                      (self.dest / "report.txt").read_text(encoding="utf-8").lower())
 
     def make_story_game(self, *, real_loader=True, parent=None):
         installed = self.game
@@ -452,6 +482,143 @@ class RecoveryFileTests(unittest.TestCase):
         result = self.execute("launch", ok=False)
         self.assertIn("Close Dressmaker", result.stderr)
         self.assertFalse(any(self.live.iterdir()))
+
+    def test_fresh_process_finishes_each_interrupted_phase(self):
+        original_root = self.live
+        self.sidecar.with_suffix(".json.bak").write_bytes(b"older loader companion")
+        for checkpoint in ("journal-ready", "auxiliary-placed", "primary-placed", "before-cleanup"):
+            with self.subTest(checkpoint=checkpoint):
+                self.live = original_root / checkpoint
+                self.live.mkdir()
+                self.dest = self.root / ("export-" + checkpoint)
+                primary = self.live / "player1.json"
+                tx = self.interrupt(checkpoint)
+                self.assertEqual(primary.exists(), checkpoint in ("primary-placed", "before-cleanup"))
+                first_identity = primary.stat().st_ino if primary.exists() else None
+                self.dest.rename(self.root / ("moved-export-" + checkpoint))
+                self.trial("trial-resume", tx)
+                if first_identity is not None:
+                    self.assertEqual(primary.stat().st_ino, first_identity)
+                self.assertEqual(primary.read_bytes(), self.candidate.read_bytes())
+                self.assertEqual(primary.stat().st_mtime_ns, self.src.stat().st_mtime_ns)
+                self.assertEqual((self.live / "player1.json.moddata.json").read_bytes(), self.sidecar.read_bytes())
+                self.assertEqual((self.live / "player1.json.moddata.json.bak").read_bytes(), b"older loader companion")
+                self.assertEqual((self.live / "thumbnails" / self.pic.name).read_bytes(), self.pic.read_bytes())
+                self.assertEqual(json.loads(self.trial("trial-inspect")), [])
+                self.assertFalse(list(self.live.glob(".dressmaker-*")))
+                self.trial("trial-resume", tx, expected=1)
+                self.assertEqual(primary.read_bytes(), self.candidate.read_bytes())
+
+    def test_resume_can_itself_be_interrupted_and_reuses_the_shared_thumbnail(self):
+        shared = self.live / "thumbnails" / self.pic.name
+        shared.parent.mkdir()
+        shared.write_bytes(self.pic.read_bytes())
+        os.utime(shared, ns=(1750000000000000000, 1750000000000000000))
+        before = shared.stat()
+        tx = self.interrupt("journal-ready")
+        self.trial("trial-resume", tx, "auxiliary-placed", expected=86)
+        record, = json.loads(self.trial("trial-inspect"))
+        self.assertEqual(record["TransactionId"], tx)
+        self.trial("trial-resume", tx)
+        self.assertEqual((shared.stat().st_ino, shared.stat().st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+        self.assertEqual(shared.read_bytes(), self.pic.read_bytes())
+        self.assertEqual((self.live / "player1.json").read_bytes(), self.candidate.read_bytes())
+
+    def test_competing_install_and_resumes_preserve_a_single_trial(self):
+        tx = self.interrupt("journal-ready")
+        self.trial("trial-interrupt", "1", "journal-ready", dest=self.root / "other export", expected=1)
+        cmd = [*self.command("trial-resume"), ACCOUNT, tx]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as first:
+            with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as second:
+                logs = [first.communicate(timeout=35), second.communicate(timeout=35)]
+        self.assertEqual(sorted((first.returncode, second.returncode)), [0, 1], logs)
+        self.assertEqual((self.live / "player1.json").read_bytes(), self.candidate.read_bytes())
+        self.assertEqual(json.loads(self.trial("trial-inspect")), [])
+
+    def test_changed_published_file_cannot_be_replaced_or_removed(self):
+        tx = self.interrupt("primary-placed")
+        sidecar = self.live / "player1.json.moddata.json"
+        original = sidecar.read_bytes()
+        old_stat = sidecar.stat()
+        sidecar.write_bytes(b"changed after the interruption")
+        self.trial("trial-resume", tx, expected=1)
+        self.assertEqual(sidecar.read_bytes(), b"changed after the interruption")
+        replacement = self.root / "different file"
+        replacement.write_bytes(original)
+        os.utime(replacement, ns=(old_stat.st_mtime_ns, old_stat.st_mtime_ns))
+        replacement.replace(sidecar)
+        self.assertNotEqual(sidecar.stat().st_ino, old_stat.st_ino)
+        self.trial("trial-resume", tx, expected=1)
+        self.assertEqual(sidecar.read_bytes(), original)
+        self.assertEqual((self.live / "player1.json").read_bytes(), self.candidate.read_bytes())
+
+    def test_migrated_slot_and_other_writers_take_priority_over_resume(self):
+        tx = self.interrupt("journal-ready")
+        migrated = self.live / "saves" / ACCOUNT / "slot1" / "profile.json"
+        migrated.parent.mkdir(parents=True)
+        for conflict in (migrated, self.live / "player1.json.lastgood", self.live / "player1.json"):
+            with self.subTest(conflict=conflict.name):
+                conflict.write_bytes(b"current player progress")
+                self.trial("trial-resume", tx, expected=1)
+                self.assertEqual(conflict.read_bytes(), b"current player progress")
+                conflict.unlink()
+        self.trial("trial-resume", tx)
+        self.assertEqual((self.live / "player1.json").read_bytes(), self.candidate.read_bytes())
+
+    def test_other_account_and_game_cannot_resume_an_interrupted_trial(self):
+        tx = self.interrupt("journal-ready")
+        other = "76561198000000002"
+        pending, = json.loads(self.trial("trial-inspect", account=other))
+        self.assertFalse(pending["CanResume"])
+        self.trial("trial-resume", tx, account=other, expected=1)
+        original_game = self.game
+        self.game = self.root / "other game"
+        self.game.mkdir()
+        pending, = json.loads(self.trial("trial-inspect"))
+        self.assertFalse(pending["CanResume"])
+        self.trial("trial-resume", tx, expected=1)
+        self.assertFalse((self.live / "player1.json").exists())
+        self.game = original_game
+        self.trial("trial-resume", tx)
+
+    def test_copied_trial_journal_does_not_authorize_installation_in_another_profile(self):
+        tx = self.interrupt("journal-ready")
+        original_root = self.live
+        self.live = self.root / "second test profile"
+        shutil.copytree(original_root, self.live)
+        pending, = json.loads(self.trial("trial-inspect"))
+        self.assertFalse(pending["CanResume"])
+        self.trial("trial-resume", tx, expected=1)
+        self.assertFalse((self.live / "player1.json").exists())
+        self.live = original_root
+        self.trial("trial-resume", tx)
+
+    def test_running_game_blocks_resume_until_closed(self):
+        tx = self.interrupt("journal-ready")
+        with subprocess.Popen([self.surrogate], creationflags=subprocess.CREATE_NO_WINDOW) as stand_in:
+            try:
+                self.trial("trial-resume", tx, expected=1)
+                self.assertFalse((self.live / "player1.json").exists())
+            finally:
+                stand_in.terminate()
+        self.trial("trial-resume", tx)
+        self.assertEqual((self.live / "player1.json").read_bytes(), self.candidate.read_bytes())
+
+    def test_unreadable_journal_and_changed_staged_content_remain_for_review(self):
+        tx = self.interrupt("journal-ready")
+        journal, = self.live.glob(".dressmaker-trial-*.pending")
+        original = journal.read_bytes()
+        journal.write_bytes(b"incomplete file")
+        record, = json.loads(self.trial("trial-inspect"))
+        self.assertFalse(record["CanResume"])
+        self.trial("trial-resume", tx, expected=1)
+        self.assertEqual(journal.read_bytes(), b"incomplete file")
+        journal.write_bytes(original)
+        staged, = (p for p in self.live.rglob("*") if p.is_file() and p.read_bytes() == self.sidecar.read_bytes())
+        staged.write_bytes(b"altered staged contents")
+        self.trial("trial-resume", tx, expected=1)
+        self.assertFalse((self.live / "player1.json").exists())
+        self.assertEqual(staged.read_bytes(), b"altered staged contents")
 
     def test_reparse_destination_and_denied_source_companion_fail_closed(self):
         link = self.root / "junction"

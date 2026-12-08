@@ -36,6 +36,8 @@ internal sealed class RecoveryWindow : Form
     private readonly Func<string> pickSaveFile;
     private readonly Func<string> pickGameFolder;
     private readonly Func<SteamInstallation.DiscoveryResult> discoverGame;
+    private readonly string saveRoot;
+    private readonly Func<string, string> confirmAccount;
     private WindowsCatalog catalog;
     private bool trialPlaced;
     private bool archiveReferencesInstalled;
@@ -51,10 +53,17 @@ internal sealed class RecoveryWindow : Form
 
     internal RecoveryWindow(Func<string> pickSaveFile, Func<string> pickGameFolder,
                             Func<SteamInstallation.DiscoveryResult> discoverGame)
+        : this(pickSaveFile, pickGameFolder, discoverGame, SteamInstallation.SaveRoot, SteamInstallation.ConfirmedAccount) { }
+
+    internal RecoveryWindow(Func<string> pickSaveFile, Func<string> pickGameFolder,
+                            Func<SteamInstallation.DiscoveryResult> discoverGame, string saveRoot,
+                            Func<string, string> confirmAccount)
     {
         this.pickSaveFile = pickSaveFile ?? ShowSavePicker;
         this.pickGameFolder = pickGameFolder ?? ShowGameFolderPicker;
         this.discoverGame = discoverGame ?? SteamInstallation.FindVerifiedGame;
+        this.saveRoot = saveRoot;
+        this.confirmAccount = confirmAccount;
         Text = "Dressmaker Save Recovery";
         Font = bodyFont;
         using (var art = typeof(RecoveryWindow).Assembly.GetManifestResourceStream("Dressmaker.SewingNotions.png"))
@@ -165,6 +174,24 @@ internal sealed class RecoveryWindow : Form
 
     private void StartPage()
     {
+        string account = confirmAccount(saveRoot);
+        RecoveryFiles.TrialResumeInfo[] pending;
+        string checkError = null;
+        try { pending = InterruptedTrials(account); }
+        catch (IOException ex) { pending = new RecoveryFiles.TrialResumeInfo[0]; checkError = ex.Message; }
+        catch (UnauthorizedAccessException ex) { pending = new RecoveryFiles.TrialResumeInfo[0]; checkError = ex.Message; }
+        if (pending.Length > 0)
+        {
+            ResetPage("Interrupted trial installation");
+            var trials = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
+                FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            trials.Controls.Add(Copy("Close Dressmaker before finishing a trial.", true));
+            AddInterruptedChoices(trials, pending, account);
+            page.Controls.Add(trials);
+            actions.Controls.Add(ActionButton("Recheck slots", StartPage));
+            actions.Controls.Add(ActionButton("Choose save…", ChooseSave));
+            return;
+        }
         ResetPage("Dressmaker Save Recovery");
         actions.Visible = false;
         var sheet = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3,
@@ -206,7 +233,47 @@ internal sealed class RecoveryWindow : Form
             AccessibleName = "Sewing notions", Margin = new Padding(4, 8, 4, 8) };
         sheet.Controls.Add(illustration, 1, 0);
         sheet.SetRowSpan(illustration, 3);
-        status.Text = "Windows · Legacy saves";
+        status.Text = checkError == null ? "Windows · Legacy saves" : "Could not check interrupted trials. " + checkError;
+    }
+
+    private RecoveryFiles.TrialResumeInfo[] InterruptedTrials(string account)
+    {
+        return account == null ? new RecoveryFiles.TrialResumeInfo[0] :
+            RecoveryFiles.FindInterruptedTrials(saveRoot, account, null);
+    }
+
+    private void AddInterruptedChoices(Control container, RecoveryFiles.TrialResumeInfo[] pending, string account)
+    {
+        foreach (var trial in pending)
+        {
+            var attempt = trial;
+            int number = attempt.SlotIndex + 1;
+            if (!attempt.CanResume)
+            {
+                var explanation = Copy("Slot " + number + " · " + attempt.Message);
+                explanation.AutoSize = true;
+                explanation.MaximumSize = new Size(Math.Max(320, ClientSize.Width - 110), 0);
+                container.Controls.Add(explanation);
+                continue;
+            }
+            container.Controls.Add(ActionButton("Finish interrupted trial in slot " + number, delegate {
+                string current = confirmAccount(saveRoot);
+                if (current == null || current != account)
+                    throw new IOException("Steam account changed. Recheck slots.");
+                var game = catalog ?? discoverGame().Catalog;
+                if (game == null || !String.Equals(game.GameRoot, attempt.GameDirectory, StringComparison.OrdinalIgnoreCase))
+                {
+                    string folder = pickGameFolder();
+                    if (folder == null) return;
+                    game = SteamInstallation.VerifyGameFolder(folder);
+                }
+                if (confirmAccount(saveRoot) != current)
+                    throw new IOException("Steam account changed. Recheck slots.");
+                RecoveryFiles.ResumeTrial(saveRoot, current, game.GameRoot, attempt.TransactionId);
+                if (export == null) StartPage(); else ResultPage();
+                status.Text = "Trial ready in slot " + number + ". Open Dressmaker to try it.";
+            }));
+        }
     }
 
     private string ShowGameFolderPicker()
@@ -222,8 +289,7 @@ internal sealed class RecoveryWindow : Form
                 Filter = "Legacy saves and backups|player*.json;player*.lastgood;player*.v1*;*.bak|All files|*.*",
                 CheckFileExists = true })
         {
-            string root = SteamInstallation.SaveRoot;
-            if (Directory.Exists(root)) dialog.InitialDirectory = root;
+            if (Directory.Exists(saveRoot)) dialog.InitialDirectory = saveRoot;
             return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
         }
     }
@@ -547,7 +613,7 @@ internal sealed class RecoveryWindow : Form
         string name = "Dressmaker recovery " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + " " +
                       Guid.NewGuid().ToString("N").Substring(0, 5);
         UseWaitCursor = true;
-        export = review.Export(Path.Combine(parent, name), SteamInstallation.SaveRoot);
+        export = review.Export(Path.Combine(parent, name), saveRoot);
         trialPlaced = false;
         archiveReferencesInstalled = false;
         ResultPage();
@@ -556,10 +622,10 @@ internal sealed class RecoveryWindow : Form
     private void ResultPage()
     {
         ResetPage("Recovered copy created");
-        string saveRoot = SteamInstallation.SaveRoot;
-        string account = SteamInstallation.ConfirmedAccount(saveRoot);
+        string account = confirmAccount(saveRoot);
         var slots = WindowsSaveSlots.Inspect(saveRoot, account);
-        var free = slots.Where(s => s.Eligible).ToArray();
+        var pending = InterruptedTrials(account);
+        var free = slots.Where(s => s.Eligible && !pending.Any(t => t.SlotIndex == s.Index)).ToArray();
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, ColumnCount = 1, RowCount = 4 };
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -582,6 +648,7 @@ internal sealed class RecoveryWindow : Form
         instructions.Margin = new Padding(3, 12, 3, 12);
         body.Controls.Add(instructions);
         var choices = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true };
+        AddInterruptedChoices(choices, pending, account);
         if (export.HasStoryReferences && !archiveReferencesInstalled)
             choices.Controls.Add(ActionButton("Install archive references", delegate {
                 RecoveryFiles.InstallStoryReferences(export);
@@ -593,7 +660,7 @@ internal sealed class RecoveryWindow : Form
             {
                 int index = slot.Index;
                 choices.Controls.Add(ActionButton("Try in slot " + (index + 1), delegate {
-                    string current = SteamInstallation.ConfirmedAccount(saveRoot);
+                    string current = confirmAccount(saveRoot);
                     if (current == null || current != account) throw new IOException("Steam account changed. Recheck slots.");
                     RecoveryFiles.InstallTrial(export, saveRoot, current, index);
                     trialPlaced = true;

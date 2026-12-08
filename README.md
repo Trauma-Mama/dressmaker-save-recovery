@@ -1,6 +1,6 @@
 # Dressmaker Save Recovery
 
-[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.3.0-preview.3/Dressmaker-Save-Recovery-Windows-v0.3.0-preview.3.zip) · [**Developer handoff**](docs/native-integration/README.md) · [Original test save and logs](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/rose-legacy-import-report-1/Dressmaker-Rose-Legacy-Save-Bug-Report.zip) · [Release notes for v0.3.0-preview.3](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.3.0-preview.3)
+[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.3.0-preview.4/Dressmaker-Save-Recovery-Windows-v0.3.0-preview.4.zip) · [**Developer handoff**](docs/native-integration/README.md) · [Original test save and logs](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/rose-legacy-import-report-1/Dressmaker-Rose-Legacy-Save-Bug-Report.zip) · [Release notes for v0.3.0-preview.4](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.3.0-preview.4)
 
 Use Dressmaker Save Recovery to open or repair a copy of an old Windows save after removing a mod. Choose what replaces a missing print, remove an unwanted accessory or unused pattern, or reopen a completed dress whose story pack and cache are gone. If your loader already opens the dress and you’re happy with how it looks, you can keep playing. Reinstalling the original pack can bring back its appearance and story.
 
@@ -27,6 +27,8 @@ One recovered copy includes your choices across all four tabs. Each item starts 
 4. Click **Create recovered copy…**. Choose a folder for the original, recovered save, available thumbnails, matching loader files and change report.
 5. Close Dressmaker. If you selected an archive reference, click **Install archive references**. That step adds the selected references to the loader’s cache for every slot using that game installation. Restore the real pack before opening another slot where the same commission is active.
 6. In the app, choose an empty slot to try the copy. Open that slot in Dressmaker and check the dress in your sketchbook. If all three slots are occupied, keep the exported folder for later.
+
+**If trial installation was interrupted**, close Dressmaker and reopen the recovery app with the same Steam account. Choose **Finish interrupted trial in slot N**. On the export result screen, **Recheck slots** also looks for interrupted trials. The app verifies files already in the slot before finishing. If it reports a conflict, keep your export and the files in that slot. Recovery is available for trial installations started with preview 4.
 
 **If the app asks where Dressmaker is installed**, click **Browse for Dressmaker folder…** and select the folder containing `Dressmaker.exe`. An unsupported-build message means the app found game files it cannot use. If you have a supported installation elsewhere, choose that folder. The app keeps your selected save and opens **Review save** when the folder passes verification.
 
@@ -65,7 +67,9 @@ The [integration guide](docs/INTEGRATION.md) describes a first-load recovery pro
 
 ## For testers
 
-The latest Windows preview passed 120 automated tests. With both the story pack and its cache removed, the two tested game builds reopened a completed dress using an archive reference. After restoring the real pack, the next commission became playable and survived a restart. The earlier Windows audit records the original two-pack fabric checks. [Category recovery results](docs/CATEGORY-RECOVERY.md) · [Earlier Windows preview audit](docs/WINDOWS-PREVIEW-AUDIT.md)
+Windows preview 4 passed all 133 automated tests. The packaged app resumed interrupted trials from the opening screen and the export result screen on both supported builds. The tests used disposable profiles and checked the recovered save and matching mod-loader backup. [Preview 4 release and verification](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.3.0-preview.4)
+
+In the earlier in-game checks, both Windows builds reopened a completed dress using an archive reference after its story pack and cache were removed. Restoring the real pack made the next commission playable through a restart. [Category recovery results](docs/CATEGORY-RECOVERY.md) · [Earlier Windows preview audit](docs/WINDOWS-PREVIEW-AUDIT.md)
 
 The [Windows test runner](tools/Repair-LegacySave.ps1) lists custom or unrecognized fabric names and IDs, roll lengths, and the panels and swatches that use them. It requires Python 3.10 or newer, Windows PowerShell or PowerShell 7, the 64-bit .NET Framework compiler, and the supported Windows game install. Use an exported copy and keep its thumbnails folder. The runner can identify stock fabrics from this build. Establish custom pack availability in the game's mod loader.
 

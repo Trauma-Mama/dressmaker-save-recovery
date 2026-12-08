@@ -83,6 +83,28 @@ class PlayerGameDiscoveryTests(PackagedPlayerCase):
     def test_unavailable_libraries_browse_wrong_then_valid_and_reuse(self):
         self.run_flow("retry")
 
+    def check_interrupted_trial(self, resume_from, game):
+        source = self.folder / "player2.JSON.BAK"
+        source.write_bytes(self.source.read_bytes())
+        rotated = self.folder / "player2.json.moddata.json.bak"
+        rotated.write_bytes(b'{"schema":1,"mods":{"retired":{}}}')
+        (self.folder / "player2.json.moddata.json").write_bytes(b'{"schema":1,"mods":{"current":{}}}')
+        live = self.folder / "temporary saves"
+        output = self.folder / "exports"
+        invocation = [self.check, self.player, game, source, live, output]
+        for mode, expected in [("interrupted-create", 86), (resume_from, 0)]:
+            result = subprocess.run([*invocation, mode], capture_output=True, text=True, timeout=45)
+            self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        self.assertEqual((live / "player1.json").read_bytes(), source.read_bytes())
+        self.assertEqual((live / "player1.json.moddata.json").read_bytes(), rotated.read_bytes())
+        self.assertFalse(list(live.glob(".dressmaker-*")))
+
+    def test_packaged_app_finishes_a_crashed_trial_from_startup(self):
+        self.check_interrupted_trial("interrupted-startup", os.getenv("DRESSMAKER_ORDINARY_GAME_DIRECTORY", self.game))
+
+    def test_packaged_app_finishes_a_crashed_trial_from_result_screen(self):
+        self.check_interrupted_trial("interrupted-result", os.getenv("DRESSMAKER_BETA_GAME_DIRECTORY", self.game))
+
     def test_exports_after_discovery_through_linked_steam_library(self):
         steamapps = self.game.parent.parent
         if self.game.parent.name.lower() != "common" or not (steamapps / "appmanifest_4019220.acf").is_file():
