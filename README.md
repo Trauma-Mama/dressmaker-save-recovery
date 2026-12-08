@@ -57,6 +57,8 @@ The original appearance can be recovered by restoring the supplying content pack
 
 ## For the game developers
 
+Rose’s completed commission exposed a legacy import failure when its story pack and cache were both missing. The bug report includes the exact error and reproduction steps. The handoff explains the proposed native fix, with a C# reader and tests. [Bug report](docs/ROSE-LEGACY-IMPORT.md) · [Developer handoff](docs/native-integration/README.md) · [Test save and logs](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/rose-legacy-import-report-1)
+
 The [C# component](integration/LegacyFabricRecovery.cs) lists each fabric use and its location in the legacy save. A host can supply its loaded fabric registry and a map of player-approved replacements. The component returns a candidate save in memory and a list of edits. It can run just before the existing legacy migration reads typed game objects.
 
 The [integration guide](docs/INTEGRATION.md) describes a first-load recovery prompt, the existing conversion checks, and how to keep the original accessible. The [initial beta experiment](docs/BETA-TEST.md) documents what happened when a synthetic fabric was unavailable without Yuuma’s loader.
