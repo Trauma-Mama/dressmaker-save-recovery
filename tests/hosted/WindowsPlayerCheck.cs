@@ -34,10 +34,13 @@ internal static class WindowsPlayerCheck
         if (desktop == IntPtr.Zero || !SetThreadDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    private static Form NewWindow(Assembly app, Func<string> pickSave, Func<string> pickFolder, string steamRoot)
+    private const string TestAccount = "76561198000000001";
+
+    private static Form NewWindow(Assembly app, Func<string> pickSave, Func<string> pickFolder, string steamRoot,
+                                  string saveRoot = null)
     {
         var ctor = app.GetType("RecoveryWindow", true).GetConstructors(Members)
-            .Single(c => c.GetParameters().Length == 3);
+            .Single(c => c.GetParameters().Length == (saveRoot == null ? 3 : 5));
         Delegate discovery = null;
         if (steamRoot != null)
         {
@@ -45,7 +48,13 @@ internal static class WindowsPlayerCheck
                 BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(string) }, null);
             discovery = Delegate.CreateDelegate(ctor.GetParameters()[2].ParameterType, steamRoot, find);
         }
-        return (Form)ctor.Invoke(new object[] { pickSave, pickFolder, discovery });
+        if (saveRoot == null) return (Form)ctor.Invoke(new object[] { pickSave, pickFolder, discovery });
+        Directory.CreateDirectory(saveRoot);
+        Func<string, string> account = root => {
+            Check(root == saveRoot, "The form requested account data outside its test profile.");
+            return TestAccount;
+        };
+        return (Form)ctor.Invoke(new object[] { pickSave, pickFolder, discovery, saveRoot, account });
     }
 
     private static IEnumerable<Control> Contents(Control owner)
@@ -121,7 +130,8 @@ internal static class WindowsPlayerCheck
             folderPrompts++;
             return folders.Count > 0 ? folders.Dequeue() : null;
         };
-        using (var window = NewWindow(app, pickSave, pickFolder, mode == "flow-real-steam" ? null : steam))
+        using (var window = NewWindow(app, pickSave, pickFolder, mode == "flow-real-steam" ? null : steam,
+                                      output + "-test-saves"))
         {
             Frame(window, Path.Combine(output, "01-start.png"));
             var opening = Contents(window).OfType<Button>().ToList();
@@ -316,6 +326,41 @@ internal static class WindowsPlayerCheck
         return 0;
     }
 
+    private static int CheckInterruptedTrial(Assembly app, string[] args, string output)
+    {
+        string game = args[1], source = args[2], saveRoot = args[3], mode = args[5];
+        using (var window = NewWindow(app, () => source, () => game, Path.Combine(output, "empty-steam"), saveRoot))
+        {
+            if (mode != "interrupted-create")
+                Page(window, "Interrupted trial installation");
+            if (mode == "interrupted-create" || mode == "interrupted-result")
+            {
+                Click(window, "Choose save…");
+                Page(window, "Locate Dressmaker");
+                Click(window, "Browse for Dressmaker folder…");
+                Page(window, "Review save");
+                Call(window, "WriteCopy", output);
+                Page(window, "Recovered copy created");
+                if (mode == "interrupted-create")
+                {
+                    var install = app.GetType("RecoveryFiles").GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+                        .Single(m => m.Name == "InstallTrial" && m.GetParameters().Length == 6);
+                    Action<string> stop = point => { if (point == "auxiliary-placed") Environment.Exit(86); };
+                    install.Invoke(null, new object[] { Field(window, "export"), saveRoot, TestAccount, 1, null, stop });
+                    throw new Exception("Installation finished without exercising the abrupt-exit checkpoint.");
+                }
+            }
+            Click(window, "Recheck slots");
+            Click(window, "Finish interrupted trial in slot 2");
+            Page(window, mode == "interrupted-result" ? "Recovered copy created" : "Dressmaker Save Recovery");
+            Check(VisibleCopy(window).Contains("Trial ready in slot 2."), "Missing completion message in the app.");
+            Check(!Contents(window).OfType<Button>().Any(b => b.Text.Contains("Finish interrupted trial")),
+                  "The completed trial still appears as unfinished.");
+            Check(Hash(Path.Combine(saveRoot, "player1.json")) == Hash(source), "Recovered the wrong save.");
+            return 0;
+        }
+    }
+
     // The test supplies dialog answers. Starting without an OLE window lets the
     // thread move to the private desktop before creating the app's controls.
     [MTAThread]
@@ -334,8 +379,11 @@ internal static class WindowsPlayerCheck
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 6 && args[5].StartsWith("flow-", StringComparison.Ordinal))
                 return CheckFlow(app, args, output);
+            if (args.Length == 6 && args[5].StartsWith("interrupted-", StringComparison.Ordinal))
+                return CheckInterruptedTrial(app, args, output);
 
-            using (var window = NewWindow(app, () => args[2], () => args[1], Path.Combine(output, "empty-steam")))
+            string testRoot = args.Length == 6 && args[5] == "trial" ? null : output + "-test-saves";
+            using (var window = NewWindow(app, () => args[2], () => args[1], Path.Combine(output, "empty-steam"), testRoot))
             {
                 Frame(window, Path.Combine(output, "01-start.png"));
                 bool unknown = args.Length == 6 && args[5] == "unknown";

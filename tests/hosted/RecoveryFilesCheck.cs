@@ -26,6 +26,18 @@ internal static class RecoveryFilesCheck
     private static void Run(string[] args)
     {
         string game = args[0], source = args[1], candidate = args[2], dest = args[3], live = args[4], mode = args[5];
+        if (mode == "trial-inspect")
+        {
+            var trials = RecoveryFiles.FindInterruptedTrials(live, args[7], game);
+            Console.WriteLine(new JavaScriptSerializer().Serialize(trials));
+            return;
+        }
+        if (mode == "trial-resume")
+        {
+            string resumed = RecoveryFiles.ResumeTrial(live, args[7], game, args[8], ExitAt(args, 9));
+            Console.WriteLine(resumed);
+            return;
+        }
         if (mode.StartsWith("pack-", StringComparison.Ordinal))
         {
             var catalog = WindowsCatalog.Load(game);
@@ -138,6 +150,11 @@ internal static class RecoveryFilesCheck
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             export.DirectoryPath, export.HasSidecar, export.MissingThumbnails, export.RecoveredSha256
         }));
+        if (mode == "trial-interrupt")
+        {
+            RecoveryFiles.InstallTrial(export, live, args[7], Int32.Parse(args[8]), null, ExitAt(args, 9));
+            return;
+        }
         if (mode == "export" || mode == "stale" || mode == "folderlock") return;
         string primary = Path.Combine(live, "player1.json");
         if (mode == "tamper") File.AppendAllText(Path.Combine(dest, "recovered", "player.json"), " ");
@@ -166,5 +183,15 @@ internal static class RecoveryFilesCheck
                 finally { surrogate.Dispose(); }
             }
         }
+    }
+
+    // Exiting the child process here releases OS handles without executing the installer's finally blocks.
+    private static Action<string> ExitAt(string[] args, int index)
+    {
+        if (args.Length <= index) return null;
+        return point =>
+        {
+            if (point == args[index]) Environment.Exit(86);
+        };
     }
 }

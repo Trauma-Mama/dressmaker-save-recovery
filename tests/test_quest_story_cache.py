@@ -47,7 +47,7 @@ class StoryCacheTests(unittest.TestCase):
         driver.write_text(DRIVER, encoding="ascii")
         compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
         sources = [ROOT / "player" / name for name in (
-            "QuestStoryCache.cs", "RecoveryFiles.cs", "WindowsPath.cs", "WindowsCatalog.cs",
+            "QuestStoryCache.cs", "RecoveryFiles.cs", "RecoveryFiles.Trials.cs", "WindowsPath.cs", "WindowsCatalog.cs",
             "WindowsCatalogIndex.g.cs", "WindowsSaveSlots.cs",
         )]
         subprocess.run([compiler, "/nologo", "/warnaserror+", "/main:CacheCheck",

@@ -57,7 +57,7 @@ class ArchiveIdentityTests(unittest.TestCase):
         adapter = cls.work / "check.exe"
         compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
         sources = [ROOT / "player" / f for f in (
-            "ArchivedQuestReference.cs", "QuestStoryCache.cs", "RecoveryFiles.cs", "WindowsPath.cs",
+            "ArchivedQuestReference.cs", "QuestStoryCache.cs", "RecoveryFiles.cs", "RecoveryFiles.Trials.cs", "WindowsPath.cs",
             "WindowsCatalog.cs", "WindowsCatalogIndex.g.cs", "WindowsSaveSlots.cs")]
         compile_args = [compiler, "/nologo", "/main:CheckArchive", "/r:System.Web.Extensions.dll"]
         sources = [driver, *sources, *sorted((ROOT / "integration").glob("*.cs"))]

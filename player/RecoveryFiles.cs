@@ -9,7 +9,7 @@ using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 /// <summary>Writes recovery folders and places reviewed copies in empty Windows save slots.</summary>
-public static class RecoveryFiles
+public static partial class RecoveryFiles
 {
     private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     private const string ModSuffix = ".moddata.json";
@@ -19,7 +19,7 @@ public static class RecoveryFiles
     internal static string PackPathForSave(string source)
     {
         // Yuuma's loader rotates the save and its plugin data separately.
-        return source.EndsWith(".json.bak", StringComparison.Ordinal) ?
+        return source.EndsWith(".json.bak", StringComparison.OrdinalIgnoreCase) ?
             source.Substring(0, source.Length - 4) + ModSuffix + ".bak" : source + ModSuffix;
     }
 
@@ -352,115 +352,7 @@ public static class RecoveryFiles
     internal static string InstallTrial(ExportResult export, string liveSaveRoot, string account, int slotIndex,
                                         Action beforeCommit)
     {
-        if (export == null) throw new ArgumentNullException("export");
-        if (slotIndex < 0 || slotIndex > 2) throw new ArgumentOutOfRangeException("slotIndex");
-        RequireGameClosed();
-        using (var locks = new Handles())
-        {
-            string root = PinDirectory(WindowsPath.FullPath(liveSaveRoot), locks);
-            if (!String.Equals(root, export.liveRoot, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("The requested save root differs from the reviewed export.");
-            PinDirectory(export.game, locks);
-            WindowsCatalog.Load(export.game);
-            var files = ReadExport(export, locks);
-            string primary = Path.Combine(root, CheckSlot(root, account, slotIndex, null));
-            using (var stage = new Stage(root))
-            {
-                // Write the save last so the game sees its thumbnails and pack data on first load.
-                var pending = new List<KeyValuePair<string, SafeFileHandle>>();
-                var published = new List<SafeFileHandle>();
-                SafeFileHandle newThumbDir = null;
-                bool committed = false;
-                var ownedSidecars = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                try
-                {
-                    string thumbs = Path.Combine(root, "thumbnails");
-                    if (export.photos.Count > 0)
-                    {
-                        if (!Exists(thumbs)) newThumbDir = stage.PlaceEmptyDirectory(thumbs);
-                        PinDirectory(thumbs, locks, newThumbDir);
-                    }
-                    foreach (string id in export.photos)
-                    {
-                        string rel = "recovered/thumbnails/" + id + ".png";
-                        string path = Path.Combine(thumbs, id + ".png");
-                        FileStream existing = ReadLocked(path, locks, true);
-                        if (existing != null)
-                        {
-                            if (Digest(existing) != export.hashes[rel])
-                                throw new IOException("A different thumbnail already uses this ID: " + id);
-                        }
-                        else pending.Add(StageForMove(stage, files[rel], path, export.timestamps[rel]));
-                    }
-                    foreach (string suffix in ModSuffixes)
-                    {
-                        string rel = "recovered/player.json" + suffix;
-                        FileStream file;
-                        if (files.TryGetValue(rel, out file))
-                        {
-                            string path = primary + suffix;
-                            pending.Add(StageForMove(stage, file, path, export.timestamps[rel]));
-                            ownedSidecars.Add(path);
-                        }
-                    }
-                    var main = StageForMove(stage, files["recovered/player.json"], primary,
-                                            export.timestamps["recovered/player.json"]);
-                    RequireGameClosed();
-                    CheckSlot(root, account, slotIndex, null);
-                    foreach (var file in pending)
-                    {
-                        stage.Move(file.Value, file.Key);
-                        published.Add(file.Value);
-                    }
-                    if (beforeCommit != null) beforeCommit();
-                    RequireGameClosed();
-                    CheckSlot(root, account, slotIndex, ownedSidecars);
-                    stage.Move(main.Value, primary);
-                    published.Add(main.Value);
-                    RequireGameClosed();
-                    CheckSlot(root, account, slotIndex, ownedSidecars, primary);
-                    committed = true;
-                    return primary;
-                }
-                finally
-                {
-                    try
-                    {
-                        if (!committed)
-                        {
-                            var failures = new List<Exception>();
-                            for (int i = published.Count - 1; i >= 0; i--)
-                            {
-                                try { MarkDelete(published[i]); }
-                                catch (IOException e) { failures.Add(e); }
-                            }
-                            if (failures.Count > 0) throw new AggregateException("A trial auxiliary could not be rolled back.", failures);
-                        }
-                    }
-                    finally
-                    {
-                        stage.ClosePending();
-                        if (newThumbDir != null)
-                        {
-                            // A concurrent writer may have added another file. Never remove its directory.
-                            try
-                            {
-                                if (!committed) RemoveEmptyDirectory(newThumbDir);
-                            }
-                            finally { newThumbDir.Dispose(); }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private static KeyValuePair<string, SafeFileHandle> StageForMove(Stage stage, FileStream file, string target,
-                                                                     DateTime stamp)
-    {
-        string name = Guid.NewGuid().ToString("N");
-        stage.Copy(name, file, stamp);
-        return new KeyValuePair<string, SafeFileHandle>(target, stage.OpenPending(name));
+        return InstallTrial(export, liveSaveRoot, account, slotIndex, beforeCommit, null);
     }
 
     private static string CheckSlot(string root, string account, int index, HashSet<string> ownedSidecars, string ownedPrimary = null)
@@ -606,6 +498,12 @@ public static class RecoveryFiles
         private readonly Dictionary<SafeFileHandle, string> pending = new Dictionary<SafeFileHandle, string>();
         private readonly Stack<SafeFileHandle> pinnedChildren = new Stack<SafeFileHandle>();
         private bool published;
+
+        public string DirectoryPath { get { return root; } }
+        public SafeFileHandle DirectoryHandle { get { return folder; } }
+
+        // A failed rollback can still own live slot files. Keep their staged counterparts for recovery.
+        public void PreserveForResume() { published = true; }
 
         public Stage(string parent)
         {

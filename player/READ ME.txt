@@ -1,5 +1,5 @@
 Dressmaker Save Recovery
-Windows preview for legacy saves
+Windows preview 0.3.0-preview.4 for legacy saves
 
 Extract the ZIP, then double-click Dressmaker Save Recovery.exe. The tool uses
 the save reader in your installed copy of Dressmaker. The verified Windows
@@ -93,8 +93,16 @@ your current Steam account. Start the game, open that slot, and inspect your
 dress in the sketchbook and Photo Mode. If all slots are occupied, keep the
 exported folder. Avoid deleting a played slot to make room.
 
+If the recovery app closes during a trial installation, close Dressmaker and
+reopen the recovery app with the same Steam account. Choose "Finish interrupted
+trial in slot N" for the slot you were trying. The app checks what it already
+placed before finishing the copy. You can also choose "Recheck slots" on the
+result screen. If the app reports a conflict, keep the export and the files in
+that slot. A slot reserved by an older preview has no installation record.
+
 The export includes a matching loader sidecar when one exists for the file
 you chose. For player.json.bak, Yuuma's loader uses player.json.moddata.json.bak.
+This also works when the save's backup extension is .BAK or has mixed case.
 For player.json, keep player.json.moddata.json and its .bak file together.
 The loader can use that backup when its primary file is damaged.
 For a .v1 backup, a neighboring player.json.moddata.json can belong
