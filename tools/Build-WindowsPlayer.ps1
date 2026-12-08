@@ -1,5 +1,4 @@
-<# Build a reviewable Windows ZIP using the installed game's managed reference.
-   No player save, mod archive, game assembly, or test plugin is packaged. #>
+# Build the Windows player ZIP against a local copy of Dressmaker.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$GameDirectory,

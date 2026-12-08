@@ -1,15 +1,19 @@
 # Dressmaker Save Recovery
 
-Make a playable copy of a legacy Dressmaker save when you want to replace a missing fabric. Choose which materials to keep, see the affected dresses and inventory, and try the copy in an empty slot.
+Use Dressmaker Save Recovery when you’ve removed a fabric mod and want to choose what replaces it on your dress. The Windows app shows which panels, swatches and rolls use each fabric, then writes a separate copy of your old save. If your mod loader already opens the dress and you’re happy with its placeholder, you can keep playing. Reinstalling the pack can bring back the original print.
 
 **Windows preview · ordinary Steam build 27172267 and public beta 27200779.** We tested the original Pink Christmas and Nyan fabric packs together on one completed dress. Removing Pink and selecting white cotton preserved the rainbow sleeves, their swatch, and all 7.5 m of Nyan fabric through a full game restart. Yuuma’s loader also opened the unedited save with a placeholder. Restoring Pink brought back its original print. [Two-pack test results](docs/TWO-PACK-RESULTS.md)
 
 ## Use the Windows app
 
-1. Extract the preview ZIP and double-click **Dressmaker Save Recovery.exe**. It uses your installed copy of Dressmaker. Players can complete recovery without installing Python or opening a terminal.
-2. **Choose save** and select the old `player.json`, a numbered slot file, or its legacy backup. **Review fabrics** lists custom references, roll lengths and the dresses and swatches that use them. Every fabric starts on **Keep**.
-3. Mark the missing fabrics and select a stock replacement. If a matching loader sidecar records the pack owner, you can select its fabrics together. **Create recovered copy** writes a new folder containing your original, the recovered save, available referenced thumbnails and a change report.
+1. Extract the Windows ZIP and double-click **Dressmaker Save Recovery.exe**. All you need is the app and a supported copy of Dressmaker.
+2. Click **Choose save…** and select the old `player.json`, a numbered slot file, or its legacy backup. The app searches your Steam libraries, including other drives, and opens **Review fabrics** when it finds a supported copy of Dressmaker.
+3. Review the fabric names, roll lengths, and dress panels or swatches that use each fabric. Every fabric starts on **Keep**. Mark the missing fabrics and select a stock replacement. If the loader recorded which pack supplied them, you can select its fabrics together. **Create recovered copy** writes a new folder containing your original, the recovered save, available referenced thumbnails and a change report.
 4. To **try the copy in an empty slot**, close the game and choose an available slot in the app. If all three slots are occupied, use the exported folder for safekeeping. The game migrates the legacy copy on load.
+
+**If the app asks where Dressmaker is installed**, click **Browse for Dressmaker folder…** and select the folder containing `Dressmaker.exe`. An unsupported-build message means the app found game files it cannot use. If you have a supported installation elsewhere, choose that folder. The app keeps your selected save and continues directly to **Review fabrics** when the folder passes verification.
+
+<img src="docs/images/choose-save.png" width="660" alt="Dressmaker Save Recovery opening screen with the Choose save button">
 
 | Where the missing fabric appears | What recovery does |
 | --- | --- |
@@ -28,6 +32,8 @@ The [integration guide](docs/INTEGRATION.md) describes a first-load recovery pro
 
 ## For testers
 
+The [Windows preview audit](docs/WINDOWS-PREVIEW-AUDIT.md) records what changed during review, the files in the ZIP, and the checksums for the original and recovered two-pack saves.
+
 The [Windows test runner](tools/Repair-LegacySave.ps1) lists custom or unrecognized fabric names and IDs, roll lengths, and the panels and swatches that use them. It requires Python 3.10 or newer, Windows PowerShell or PowerShell 7, the 64-bit .NET Framework compiler, and the supported Windows game install. Use an exported copy and keep its thumbnails folder. The runner can identify stock fabrics from this build. Establish custom pack availability in the game's mod loader.
 
 ```powershell
@@ -36,7 +42,7 @@ The [Windows test runner](tools/Repair-LegacySave.ps1) lists custom or unrecogni
 
 The default action for every fabric is **Keep**. Preview confirmed missing IDs with `-MissingGuid`, then add `-Apply` and a fresh output path to write a changed copy. With zero edits the runner leaves the source intact and creates no file. For a deliberately stock-only test, `-StockOnly` selects every non-stock fabric, including any from working packs. The game performs its own format migration when it opens the recovered legacy save in an empty slot. Player saves, thumbnails and game assemblies are kept out of this repository.
 
-To run the integration tests against your own installation:
+You can run the integration tests against your own installation.
 
 ```powershell
 python tests/test_repair.py "F:\Steam\steamapps\common\Dressmaker" -v
@@ -48,7 +54,7 @@ To build a local player ZIP on Windows, give the [packaging script](tools/Build-
 .\tools\Build-WindowsPlayer.ps1 -GameDirectory "F:\Steam\steamapps\common\Dressmaker" -Output .\Dressmaker-Windows.zip
 ```
 
-For a bug report, include the Steam build, supplying pack if known, the first error, and whether it occurred before or after migration. Personal saves and mod archives belong in private test folders. Cozy Lives maintains the official backup and recovery guidance. [Developer announcement](https://store.steampowered.com/news/app/4019220/view/710042136972624450)
+When reporting a problem, include your Steam build, the fabric pack, and what happened when you opened the dress. Remove your Windows username and Steam account number from any error message you share. Cozy Lives maintains the official backup and recovery guidance. [Developer announcement](https://store.steampowered.com/news/app/4019220/view/710042136972624450)
 
 ## License
 

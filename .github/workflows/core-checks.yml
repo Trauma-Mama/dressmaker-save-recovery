@@ -13,3 +13,5 @@ jobs:
       - run: python -B tests/test_registry_comparison.py -v
       - run: python -B tests/test_two_pack_audit.py -v
       - run: python -B tests/test_windows_save_slots.py -v
+      - name: Check Steam library and manifest discovery
+        run: python -B tests/test_steam_discovery.py -v

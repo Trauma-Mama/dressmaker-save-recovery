@@ -4,7 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Security;
 
-/// <summary>Read-only inspection of the three Windows public beta 27200779 save slots.</summary>
+/// <summary>Checks the three Windows save slots, including their backups and staging directories.</summary>
 public static class WindowsSaveSlots
 {
     public enum SlotState { Empty, Occupied, Reserved, Unknown }

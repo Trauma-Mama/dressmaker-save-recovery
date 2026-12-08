@@ -100,7 +100,8 @@ public static class LegacyFabricRecovery
         changes = new List<string>();
         if (isAvailableFabricGuid == null) throw new ArgumentNullException("isAvailableFabricGuid");
         ValidateFallback(fallbackFabricRef, isAvailableFabricGuid);
-        // The original single-fallback hook does not require evidence-only fields.
+        // The original hook only needs fabric IDs. Roll lengths and commission names
+        // are used by the player's review screen.
         var recovery = new Recovery(legacyText, isAvailableFabricGuid, guid => fallbackFabricRef, false);
         Visit(recovery, legacyText);
         string result = recovery.Apply();
@@ -254,7 +255,8 @@ public static class LegacyFabricRecovery
                     }
                 }
                 if (firstRemoved < 0) continue;
-                // Include exactly one adjacent comma for each removed element.
+                // Remove the following comma when another item survives. At the end
+                // of the array, remove the comma after the last surviving item.
                 int start = array.Children[firstRemoved].Start;
                 int end = array.Children[i - 1].End;
                 if (i < array.Children.Count) end = array.Children[i].Start;
@@ -382,27 +384,46 @@ public static class LegacyFabricRecovery
             reader.Space();
             int start = reader.pos;
             if (start == text.Length || text[start] != '{') throw reader.Invalid();
-            // Bound recursion before entering the Framework's own recursive parser.
-            int depth = 0;
-            bool quoted = false;
-            for (int i = start; i < text.Length; i++)
-            {
-                char c = text[i];
-                if (c == '"') quoted = !quoted;
-                else if (!quoted && (c == '{' || c == '[')) depth++;
-                else if (!quoted && (c == '}' || c == ']')) depth--;
-                if (depth < 0 || depth > 128) throw reader.Invalid();
-            }
-            if (depth != 0 || quoted) throw reader.Invalid();
-            Node root = reader.Read(new JSONObject(text.Substring(start).TrimEnd((char[])null)));
+            int end = reader.FindObjectEnd();
+            Node root = reader.Read(new JSONObject(text.Substring(start, end - start)));
             reader.Space();
             if (reader.pos != text.Length) throw reader.Invalid();
             return root;
         }
 
-        private FormatException Invalid()
+        private int FindObjectEnd()
         {
-            return new FormatException("Malformed or ambiguous legacy save near offset " + pos + ".");
+            // Check the nesting limit before calling the game's recursive parser.
+            // Give it only the first object so we can report trailing data ourselves.
+            var closing = new char[128];
+            int depth = 0;
+            for (int i = pos; i < text.Length; i++)
+            {
+                switch (text[i])
+                {
+                    case '"':
+                        // The next quote ends the string even if a backslash precedes it.
+                        i = text.IndexOf('"', i + 1);
+                        if (i < 0) throw Invalid(text.Length);
+                        break;
+                    case '{':
+                    case '[':
+                        if (depth == closing.Length) throw Invalid(i);
+                        closing[depth++] = text[i] == '{' ? '}' : ']';
+                        break;
+                    case '}':
+                    case ']':
+                        if (text[i] != closing[depth - 1]) throw Invalid(i);
+                        if (--depth == 0) return i + 1;
+                        break;
+                }
+            }
+            throw Invalid(text.Length);
+        }
+
+        private FormatException Invalid(int? offset = null)
+        {
+            return new FormatException("Malformed or ambiguous legacy save near offset " + (offset ?? pos) + ".");
         }
 
         private void Space()

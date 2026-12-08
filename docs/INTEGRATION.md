@@ -4,22 +4,20 @@ Dressmaker's legacy loader resolves saved item IDs while deserializing the old f
 
 ## One call in the legacy import path
 
-1. Wait for the game's fabric registry and any supported content-pack registration to finish. Build a set of the GUIDs of the currently available fabrics. The registry supplied by the running game can include installed custom fabrics. The Windows test runner uses the stock Windows beta catalog to model an unmodded installation.
+1. Wait for fabric packs to finish registering and collect the GUIDs of the fabrics that loaded. The game can check installed packs directly. The standalone Windows app checks the stock catalog for the installed build and asks the player which custom fabrics are missing.
 2. In build 27200779 the relevant hook is inside `SaveConversion.LoadLegacy`, after the primary typed read fails and before it tries `.lastgood`. Inspect that primary file for unavailable fabric references. Keep the existing backup recovery available. A primary with an absent pack may contain more progress than the older backup.
 3. Preview the affected rolls, panels and swatches and name the proposed replacement. Offer **Restore content pack**, **Recover a copy**, and **Cancel**. Commit only the candidate the player chose. An automatic scan on first load still gives players control over a visible change to their dress.
 4. Pass the approved candidate through the existing typed load, conversion, staging and verification. Retire the original only after the new slot passes the game's usual checks. Keep the original input, its matching backup and photos available for restoring the exact design later.
 
 ```csharp
-// Read the live registry after content registration. The host derives
-// loadedFabrics from actual registrations, excluding placeholder items.
+// A loader can keep a missing fabric's GUID on a placeholder. Count only fabrics
+// supplied by a pack that loaded successfully, along with the stock fabrics.
 var available = new HashSet<string>(
     loadedFabrics.Select(fabric => fabric.GUID), StringComparer.Ordinal);
 var uses = LegacyFabricRecovery.Analyze(legacyText, available.Contains);
 
-// Display uses before populating this map. Missing inventory rolls lose
-// their length. Panels and swatches retain placement and use the substitute.
+// Show the affected rolls, panels and swatches before asking for replacements.
 var replacements = new Dictionary<string, string>(StringComparer.Ordinal);
-// For each approved choice, take the GUID and name from the verified stock catalog.
 foreach (var choice in approvedChoices)
     replacements.Add(choice.MissingGuid, choice.StockGuid + "," + choice.StockName);
 

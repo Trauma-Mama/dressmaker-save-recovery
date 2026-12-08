@@ -1,4 +1,4 @@
-"""Generate C# file fingerprints and typed Fabric offsets from two verified owned game copies."""
+"""Generate the C# catalog index from the two supported Windows installations."""
 
 import argparse
 import hashlib

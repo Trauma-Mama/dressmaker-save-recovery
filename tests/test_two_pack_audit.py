@@ -1,6 +1,7 @@
 import copy
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -52,6 +53,21 @@ class TwoPackAuditTests(unittest.TestCase):
         self.quest["sketchbookPlacements"].pop()
         with self.assertRaisesRegex(ValueError, "same completed commission"):
             self.inspect()
+
+    def test_control_must_have_two_independent_restart_snapshots(self):
+        script = Path(__file__).resolve().parents[1] / "tools/verify_two_pack_repair.py"
+        command = [sys.executable, str(script), str(self.write("old.json", self.original)),
+                   str(self.write("candidate.json", self.candidate)), "--missing", A[:32], "--working", B[:32],
+                   "--control-slot", str(self.root)]
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--control-slot requires", result.stderr)
+        restarted = self.root / "reopened"
+        restarted.mkdir()
+        result = subprocess.run(command + ["--saved-slot", str(self.root), "--reopened-slot", str(restarted)],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("separate snapshot", result.stderr)
 
     def test_checks_native_dress_links_and_surviving_panels(self):
         expected, matches, _ = self.inspect()

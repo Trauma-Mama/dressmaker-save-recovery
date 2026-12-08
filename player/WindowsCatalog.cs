@@ -11,6 +11,8 @@ public sealed class WindowsCatalog
     public string GameRoot { get; private set; }
     public string ManagedDirectory { get; private set; }
     public Dictionary<string, string> Fabrics { get; private set; }
+    private readonly Dictionary<string, byte[]> readerImages =
+        new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
 
     internal sealed class Build
     {
@@ -50,8 +52,10 @@ public sealed class WindowsCatalog
         }
         using (var code = File.OpenRead(Path.Combine(managed, "Assembly-CSharp.dll")))
             Verify(code, build.CodeSize, build.CodeHash);
-        using (var framework = File.OpenRead(Path.Combine(managed, "Framework.dll")))
-            Verify(framework, WindowsCatalogIndex.FrameworkSize, WindowsCatalogIndex.FrameworkHash);
+        var catalog = new WindowsCatalog { BuildId = build.Id, GameRoot = root, ManagedDirectory = managed };
+        catalog.ReadReaderImage("Framework", WindowsCatalogIndex.FrameworkSize, WindowsCatalogIndex.FrameworkHash);
+        catalog.ReadReaderImage("netstandard", 90112, "6ae62e082dc494a2433984177f60ca4db5fae69b1f360a8b33754172b310b8c5");
+        catalog.ReadReaderImage("UnityEngine.CoreModule", 1985960, "87c477b3cc51be64d1491234c5d508ed740d6b38a4e3652c5d093cf048b779b5");
 
         var fabrics = new Dictionary<string, string>(StringComparer.Ordinal);
         using (var file = File.OpenRead(Path.Combine(data, "resources.assets")))
@@ -71,7 +75,27 @@ public sealed class WindowsCatalog
             }
         }
         if (fabrics.Count != 670) throw new InvalidDataException("Expected 670 verified stock fabrics.");
-        return new WindowsCatalog { BuildId = build.Id, GameRoot = root, ManagedDirectory = managed, Fabrics = fabrics };
+        catalog.Fabrics = fabrics;
+        return catalog;
+    }
+
+    private void ReadReaderImage(string name, int size, string expectedHash)
+    {
+        using (var file = File.OpenRead(Path.Combine(ManagedDirectory, name + ".dll")))
+        using (var reader = new BinaryReader(file))
+        {
+            if (file.Length != size) throw UnknownFile(file);
+            byte[] image = reader.ReadBytes(size);
+            using (var buffer = new MemoryStream(image, false))
+                if (image.Length != size || Sha256(buffer) != expectedHash) throw UnknownFile(file);
+            readerImages.Add(name, image);
+        }
+    }
+
+    internal byte[] GetReaderImage(string name)
+    {
+        byte[] image;
+        return readerImages.TryGetValue(name, out image) ? image : null;
     }
 
     private static string ReadUnityString(BinaryReader reader)
@@ -104,6 +128,11 @@ public sealed class WindowsCatalog
     private static string Hash(FileStream stream, int expectedSize)
     {
         if (stream.Length != expectedSize) throw UnknownFile(stream);
+        return Sha256(stream);
+    }
+
+    private static string Sha256(Stream stream)
+    {
         using (var sha = SHA256.Create())
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
     }

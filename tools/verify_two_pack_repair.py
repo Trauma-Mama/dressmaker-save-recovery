@@ -172,12 +172,18 @@ def main():
     parser.add_argument("--control-slot", type=Path,
                         help="Native slot from the unchanged original on the same build with both packs")
     args = parser.parse_args()
+    if bool(args.saved_slot) != bool(args.reopened_slot):
+        parser.error("Supply both --saved-slot and --reopened-slot")
+    if args.control_slot and not args.saved_slot:
+        parser.error("--control-slot requires --saved-slot and --reopened-slot")
     try:
-        require(bool(args.saved_slot) == bool(args.reopened_slot), "Supply both native slot snapshots together")
         legacy, matches, report = audit(args.original, args.candidate, args.missing, args.working,
                                         args.replacement, args.other_missing)
         if args.saved_slot:
             require(not args.saved_slot.samefile(args.reopened_slot), "Supply two separate slot snapshots")
+            if args.control_slot:
+                require(not any(args.control_slot.samefile(p) for p in (args.saved_slot, args.reopened_slot)),
+                        "The control must be a separate snapshot of the unedited save")
             added = migration_unlocks(args.control_slot, document(args.original)) if args.control_slot else []
             saved = check_native(args.saved_slot, legacy, matches, added)
             reopened = check_native(args.reopened_slot, legacy, matches, added)

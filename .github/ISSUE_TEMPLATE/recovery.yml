@@ -18,6 +18,6 @@ body:
     id: result
     attributes:
       label: What happened?
-      description: Describe the original symptom, the recovery you tried, and what you saw after opening the dress and reloading the slot. If there was an error, include its first line.
+      description: Describe the problem, what you tried, and what happened when you reopened the dress. If you include an error message, remove your Windows username and Steam account number first.
     validations:
       required: true

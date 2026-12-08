@@ -109,9 +109,7 @@ print(catalog.build_id)
     $selection = Join-Path $scratch.FullName 'selected.txt'
     [IO.File]::WriteAllLines($selection, [string[]]$selected)
 
-    # Run the same C# repair hook that a game integration calls. A separate
-    # .NET Framework process lets Windows PowerShell and PowerShell 7 use
-    # the game's serializer and release its assemblies when the tool exits.
+    # A .NET Framework process can load the game's serializer from either PowerShell edition.
     $driverText = @'
 using System;
 using System.Collections.Generic;
@@ -228,7 +226,6 @@ class RepairDriver {
     $resultCode = 1
 } finally {
     if ($null -ne $scratch) {
-        # Only these names are created in this run's private temp directory.
         foreach ($name in 'catalog.json', 'selected.txt', 'RepairDriver.cs', 'RepairDriver.exe') {
             [IO.File]::Delete((Join-Path $scratch.FullName $name))
         }

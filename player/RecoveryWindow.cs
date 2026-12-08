@@ -22,7 +22,10 @@ internal sealed class RecoveryWindow : Form
     private ComboBox replacements;
     private Button markPack;
     private bool updating;
-    private string gameFolder;
+    private readonly Func<string> pickSaveFile;
+    private readonly Func<string> pickGameFolder;
+    private readonly Func<SteamInstallation.DiscoveryResult> discoverGame;
+    private WindowsCatalog catalog;
     private bool trialPlaced;
 
     private sealed class StockOption
@@ -32,8 +35,14 @@ internal sealed class RecoveryWindow : Form
         public override string ToString() { return Name; }
     }
 
-    public RecoveryWindow()
+    public RecoveryWindow() : this(null, null, null) { }
+
+    internal RecoveryWindow(Func<string> pickSaveFile, Func<string> pickGameFolder,
+                            Func<SteamInstallation.DiscoveryResult> discoverGame)
     {
+        this.pickSaveFile = pickSaveFile ?? ShowSavePicker;
+        this.pickGameFolder = pickGameFolder ?? ShowGameFolderPicker;
+        this.discoverGame = discoverGame ?? SteamInstallation.FindVerifiedGame;
         Text = "Dressmaker Save Recovery";
         Font = new Font("Segoe UI", 10f);
         BackColor = Paper;
@@ -103,56 +112,101 @@ internal sealed class RecoveryWindow : Form
     private void StartPage()
     {
         ResetPage("Dressmaker Save Recovery");
-        var content = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 3, Height = 175 };
+        var content = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 3,
+                                              AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         content.Controls.Add(Copy("Choose the legacy save you want to recover.", 16));
-        content.Controls.Add(Copy("Select a player.json file or its legacy backup. You can review the fabrics before creating a separate copy."));
+        content.Controls.Add(Copy("Select a player.json file or its legacy backup. The app will look for Dressmaker in your Steam libraries."));
         content.Controls.Add(Copy("If you still have the missing pack, restoring it lets you keep the original fabric on your dress."));
         page.Controls.Add(content);
         actions.Controls.Add(ActionButton("Choose save…", ChooseSave, true));
-        actions.Controls.Add(ActionButton("Choose game folder…", ChooseGame));
         status.Text = "Windows · Legacy fabric recovery";
     }
 
-    private void ChooseGame()
+    private string ShowGameFolderPicker()
     {
-        using (var dialog = new OpenFileDialog { Title = "Find the installed Dressmaker game",
-                Filter = "Dressmaker game|Dressmaker.exe", CheckFileExists = true })
-        {
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            UseWaitCursor = true;
-            var catalog = WindowsCatalog.Load(Path.GetDirectoryName(dialog.FileName));
-            gameFolder = catalog.GameRoot;
-            status.Text = "Verified Windows build " + catalog.BuildId;
-        }
+        using (var dialog = new FolderBrowserDialog {
+            Description = "Select the folder containing Dressmaker.exe.", ShowNewFolderButton = false })
+            return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
     }
 
-    private void ChooseSave()
+    private string ShowSavePicker()
     {
-        string file;
         using (var dialog = new OpenFileDialog { Title = "Choose a legacy Dressmaker save",
                 Filter = "Legacy saves and backups|player*.json;player*.lastgood;player*.v1*;*.bak|All files|*.*",
                 CheckFileExists = true })
         {
             string root = SteamInstallation.SaveRoot;
             if (Directory.Exists(root)) dialog.InitialDirectory = root;
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            file = dialog.FileName;
+            return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
         }
-        if (gameFolder == null) gameFolder = SteamInstallation.FindGame();
-        if (gameFolder == null) ChooseGame();
-        if (gameFolder == null) return;
-        LoadSelected(file, gameFolder);
     }
 
-    internal void LoadSelected(string file, string game)
+    private void ChooseSave()
     {
+        string file = pickSaveFile();
+        if (file == null) return;
         UseWaitCursor = true;
-        WindowsCatalog verified;
-        try { verified = WindowsCatalog.Load(game); }
-        catch { gameFolder = null; throw; }
-        Program.UseGame(verified);
-        var loaded = new RecoveryReview(file, verified);
-        review = loaded;
+        if (catalog == null)
+        {
+            status.Text = "Looking for Dressmaker in your Steam libraries…";
+            status.Refresh();
+            var result = discoverGame();
+            if (result.Catalog == null)
+            {
+                LocateGamePage(file, result.UnsupportedBuildFound ?
+                    "Steam found Dressmaker, but the installed build is unsupported by this preview." :
+                    "The app couldn’t find a complete Dressmaker installation in your Steam libraries.");
+                return;
+            }
+            catalog = result.Catalog;
+        }
+        OpenSave(file);
+    }
+
+    private void LocateGamePage(string file, string reason)
+    {
+        ResetPage("Locate Dressmaker");
+        var body = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 3, Height = 154 };
+        body.Controls.Add(Copy(reason));
+        body.Controls.Add(Copy("Select the folder containing Dressmaker.exe.", 14));
+        body.Controls.Add(Copy("This preview supports Windows builds 27172267 (ordinary release) and 27200779 (public beta)."));
+        page.Controls.Add(body);
+        actions.Controls.Add(ActionButton("Browse for Dressmaker folder…", delegate { BrowseForGame(file); }, true));
+        actions.Controls.Add(ActionButton("Cancel", StartPage));
+        status.Text = "Selected save · " + Path.GetFileName(file);
+    }
+
+    private void BrowseForGame(string file)
+    {
+        string folder = pickGameFolder();
+        if (folder == null) { StartPage(); return; }
+        UseWaitCursor = true;
+        try { catalog = SteamInstallation.VerifyGameFolder(folder); }
+        catch (InvalidDataException)
+        {
+            LocateGamePage(file, "This Dressmaker installation is unsupported by this preview. You can choose another copy.");
+            return;
+        }
+        catch (IOException)
+        {
+            LocateGamePage(file, "The selected folder is missing required game files or could not be read. Choose the Dressmaker installation folder.");
+            return;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            LocateGamePage(file, "Windows could not open the selected folder. Choose a readable Dressmaker installation.");
+            return;
+        }
+        OpenSave(file);
+    }
+
+    private void OpenSave(string file)
+    {
+        Program.UseGame(catalog);
+        review = new RecoveryReview(file, catalog);
         export = null;
         trialPlaced = false;
         ReviewPage();

@@ -1,4 +1,3 @@
-// Disposable Windows test harness; the production caller cannot bypass the process or slot checks.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -27,6 +26,18 @@ internal static class RecoveryFilesCheck
     private static void Run(string[] args)
     {
         string game = args[0], source = args[1], candidate = args[2], dest = args[3], live = args[4], mode = args[5];
+        if (mode == "pack-changed" || mode == "pack-removed")
+        {
+            var review = new RecoveryReview(source, WindowsCatalog.Load(game));
+            if (review.Choices.Count != 1 || review.Choices[0].PackName != "Test Pack")
+                throw new InvalidOperationException("The fixture must show the recorded pack during review.");
+            review.Choices[0].Missing = true;
+            string packFile = source + ".moddata.json";
+            if (mode == "pack-removed") File.Delete(packFile);
+            else File.WriteAllText(packFile, "{}");
+            review.Export(dest, live);
+            return;
+        }
         string sha;
         using (var hash = SHA256.Create())
         using (var file = File.OpenRead(source)) sha = BitConverter.ToString(hash.ComputeHash(file)).Replace("-", "");

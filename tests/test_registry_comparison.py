@@ -98,3 +98,7 @@ class RegistryComparison(unittest.TestCase):
         self.args.kept_only, self.args.kept_log = self.snapshot("5", [self.stock])
         with self.assertRaisesRegex(ValueError, "manifest definitions"):
             registry.compare(self.args)
+
+
+if __name__ == "__main__":
+    unittest.main()

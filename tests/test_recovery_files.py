@@ -30,7 +30,7 @@ class RecoveryFileTests(unittest.TestCase):
         csc = str(Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe")
         sources = ["integration/LegacyFabricRecovery.cs", "player/WindowsCatalog.cs",
                    "player/WindowsCatalogIndex.g.cs", "player/WindowsSaveSlots.cs",
-                   "player/RecoveryFiles.cs", "tests/hosted/RecoveryFilesCheck.cs"]
+                   "player/RecoveryFiles.cs", "player/RecoveryReview.cs", "tests/hosted/RecoveryFilesCheck.cs"]
         subprocess.run([csc, "/nologo", f"/out:{cls.driver}", "/r:System.Web.Extensions.dll",
                         f"/r:{managed / 'Framework.dll'}", f"/r:{managed / 'netstandard.dll'}",
                         *map(str, (root / path for path in sources))], check=True)
@@ -101,6 +101,22 @@ class RecoveryFileTests(unittest.TestCase):
         self.execute("install")
         self.assertEqual(existing.stat().st_mtime_ns, before)
         self.assertFalse((self.live / "player1.json.moddata.json").exists())
+
+    def test_pack_information_changes_between_review_and_export(self):
+        guid = "aa" * 16
+        payload = json.loads(self.src.read_bytes().decode("utf-8-sig"))
+        payload["unlockedFabrics"] = [guid + ",CustomSilk"]
+        original = json.dumps(payload).encode()
+        self.src.write_bytes(original)
+        pack = {"content": {guid: {"kind": "fabrics", "name": "CustomSilk",
+                                   "owner": "test.fabric", "modName": "Test Pack"}}}
+        for mode in ("pack-changed", "pack-removed"):
+            with self.subTest(mode=mode):
+                self.sidecar.write_text(json.dumps(pack), encoding="utf-8")
+                result = self.execute(mode, ok=False)
+                self.assertIn("pack information changed", result.stderr)
+                self.assertFalse(self.dest.exists())
+                self.assertEqual(self.src.read_bytes(), original)
 
     def test_retired_save_sidecar_is_never_guessed_from_active_filename(self):
         original = self.src

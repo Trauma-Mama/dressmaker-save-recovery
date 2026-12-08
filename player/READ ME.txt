@@ -1,12 +1,19 @@
 Dressmaker Save Recovery
-Windows developer preview · Legacy fabric recovery
+Windows preview for legacy saves
 
 Extract the ZIP, then double-click Dressmaker Save Recovery.exe. The tool uses
 the save reader in your installed copy of Dressmaker. The verified Windows
 builds are 27172267 (ordinary release) and 27200779 (public beta).
 
-Choose your legacy player.json, player1.json, player2.json, or a legacy backup.
-If Steam installed the game in a different folder, choose Dressmaker.exe.
+Click Choose save… and select your legacy player.json, player1.json,
+player2.json, or a legacy backup. The app searches your Steam libraries,
+including other drives. When it verifies a supported installation, it opens
+Review fabrics.
+
+If prompted, click Browse for Dressmaker folder… and select the folder
+containing Dressmaker.exe. An unsupported-build message means the app found
+game files it cannot use. If you have a supported installation elsewhere,
+choose that folder. The app keeps your selected save while you browse.
 
 Review fabrics
 Every custom fabric starts on Keep. A recorded pack name tells you which pack
@@ -15,16 +22,17 @@ Restoring a missing pack can bring the original design back.
 
 To make a permanent substitution in a copy, mark a fabric missing and choose
 a stock replacement. The default is white cotton. The tool keeps the positions
-of panels and swatches. Marked inventory rolls, their meterage, and the
-corresponding unlocks are removed. If the original loader sidecar identifies a
-pack, "Mark pack missing" selects its listed fabrics together. You can change
+of panels and swatches. It removes rolls of the missing fabric from inventory
+along with their unlocks. If the mod loader recorded the pack name,
+"Mark pack missing" selects its listed fabrics together. You can change
 individual choices before creating the copy.
 
 Create recovered copy
 Choose a destination folder. Inside the new recovery folder, original contains
-your backup, recovered contains the candidate save, and report.txt lists the
-changes. Available referenced thumbnails and the matching loader sidecar are
-included. An old thumbnail can still show the original design.
+your backup, recovered contains the save you can try, and report.txt lists the
+changes. The app also copies the thumbnails it finds for your dresses and the
+matching mod-loader file, if present. An old thumbnail can still show the
+original design.
 
 Try the copy
 Close Dressmaker. The tool offers a trial in slots it can verify as empty for

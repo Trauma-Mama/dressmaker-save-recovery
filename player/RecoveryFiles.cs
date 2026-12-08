@@ -8,7 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-/// <summary>Exports and trials of an approved legacy save on Windows. Source files are read-only.</summary>
+/// <summary>Writes recovery folders and places reviewed copies in empty Windows save slots.</summary>
 public static class RecoveryFiles
 {
     private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
@@ -40,7 +40,8 @@ public static class RecoveryFiles
 
     internal static ExportResult Export(string sourcePath, string expectedSourceSha256, string repairedText,
                                         IEnumerable<string> thumbnailGuids, string changeReport, string destination,
-                                        string gameDirectory, string liveSaveRoot, Action<string> beforePublish)
+                                        string gameDirectory, string liveSaveRoot, Action<string> beforePublish,
+                                        string reviewedPackFileHash = null)
     {
         if (repairedText == null || thumbnailGuids == null || changeReport == null)
             throw new ArgumentNullException("A candidate, thumbnail selection and change report are required.");
@@ -87,6 +88,8 @@ public static class RecoveryFiles
                 var absent = new List<string>();
                 string sidecar = source + ".moddata.json";
                 FileStream mod = ReadLocked(sidecar, locks, true);
+                if (reviewedPackFileHash != null && (mod == null || Digest(mod) != reviewedPackFileHash))
+                    throw new IOException("The mod loader’s pack information changed. Choose the save again to review its fabrics.");
                 result.HasSidecar = mod != null;
                 if (mod == null) absent.Add(sidecar);
                 else CopyPair(stage, result, "player.json.moddata.json", mod, File.GetLastWriteTimeUtc(sidecar));
@@ -166,7 +169,6 @@ public static class RecoveryFiles
         return InstallTrial(export, liveSaveRoot, verifiedAccountKey, slotIndex, null);
     }
 
-    // The test checkpoint can introduce external collisions before the final safeguards.
     internal static string InstallTrial(ExportResult export, string liveSaveRoot, string account, int slotIndex,
                                         Action beforeCommit)
     {
@@ -197,7 +199,7 @@ public static class RecoveryFiles
             string sidecar = primary + ".moddata.json";
             using (var stage = new Stage(root))
             {
-                // Only these staging files can become visible. Primary is published last.
+                // Write the save last so the game sees its thumbnails and pack data on first load.
                 var pending = new List<KeyValuePair<string, SafeFileHandle>>();
                 var published = new List<SafeFileHandle>();
                 SafeFileHandle newThumbDir = null;
@@ -325,7 +327,7 @@ public static class RecoveryFiles
         using (var reader = new StreamReader(file, Utf8, false, 4096, true)) return reader.ReadToEnd();
     }
 
-    private static string Digest(Stream stream)
+    internal static string Digest(Stream stream)
     {
         stream.Position = 0;
         using (var sha = SHA256.Create())

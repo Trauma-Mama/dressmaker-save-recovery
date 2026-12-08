@@ -1,9 +1,12 @@
 // Exercise the packaged executable without showing windows on the user's desktop.
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 
@@ -16,6 +19,63 @@ internal static class WindowsPlayerCheck
         return item.GetType().GetMethod(name, Members).Invoke(item, args);
     }
     private static void Check(bool value, string error) { if (!value) throw new Exception(error); }
+
+    // Keep the test and any unexpected dialogs off the player's screen.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags,
+                                               uint access, IntPtr security);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetThreadDesktop(IntPtr desktop);
+
+    private static void PrivateDesktop()
+    {
+        IntPtr desktop = CreateDesktop("DressmakerPlayerTest-" + Guid.NewGuid().ToString("N"),
+                                       IntPtr.Zero, IntPtr.Zero, 0, 0x000F01FF, IntPtr.Zero);
+        if (desktop == IntPtr.Zero || !SetThreadDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    private static Form NewWindow(Assembly app, Func<string> pickSave, Func<string> pickFolder, string steamRoot)
+    {
+        var ctor = app.GetType("RecoveryWindow", true).GetConstructors(Members)
+            .Single(c => c.GetParameters().Length == 3);
+        Delegate discovery = null;
+        if (steamRoot != null)
+        {
+            var find = app.GetType("SteamInstallation").GetMethod("FindVerifiedGame",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(string) }, null);
+            discovery = Delegate.CreateDelegate(ctor.GetParameters()[2].ParameterType, steamRoot, find);
+        }
+        return (Form)ctor.Invoke(new object[] { pickSave, pickFolder, discovery });
+    }
+
+    private static IEnumerable<Control> Contents(Control owner)
+    {
+        foreach (Control c in owner.Controls)
+        {
+            yield return c;
+            foreach (var child in Contents(c)) yield return child;
+        }
+    }
+
+    private static void Click(Form window, string caption)
+    {
+        var button = Contents(window).OfType<Button>().Single(b => b.Text == caption);
+        Check(button.Enabled, "Action disabled: " + caption);
+        // A hidden form's button cannot receive physical input. Raise the same
+        // Click event that invokes its normal production handler.
+        typeof(Button).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(button, new object[] { EventArgs.Empty });
+    }
+
+    private static void Page(Form window, string title)
+    {
+        Check(((Label)Field(window, "heading")).Text == title, "Expected page: " + title);
+    }
+
+    private static string VisibleCopy(Form window)
+    {
+        return String.Join("\n", Contents(window).OfType<Label>().Select(c => c.Text));
+    }
     private static string Hash(string file)
     {
         using (var handle = File.OpenRead(file))
@@ -37,11 +97,96 @@ internal static class WindowsPlayerCheck
         }
     }
 
-    [STAThread]
+    // Supply answers for the file dialogs and let the app check the game files.
+    private static int CheckFlow(Assembly app, string[] args, string output)
+    {
+        string game = args[1], source = args[2], steam = args[3], mode = args[5];
+        var folders = new Queue<string>();
+        string secondSave = Path.Combine(output, "second-legacy.json");
+        if (mode == "flow-retry")
+        {
+            File.Copy(source, secondSave);
+            folders.Enqueue(Directory.CreateDirectory(Path.Combine(output, "unrelated-folder")).FullName);
+            folders.Enqueue(game);
+        }
+        if (mode == "flow-unsupported") folders.Enqueue(game);
+        if (mode == "flow-picker-cancel") folders.Enqueue(null);
+        int savePrompts = 0, folderPrompts = 0;
+        Func<string> pickSave = delegate {
+            savePrompts++;
+            if (mode == "flow-save-cancel") return null;
+            return savePrompts == 1 ? source : secondSave;
+        };
+        Func<string> pickFolder = delegate {
+            folderPrompts++;
+            return folders.Count > 0 ? folders.Dequeue() : null;
+        };
+        using (var window = NewWindow(app, pickSave, pickFolder, mode == "flow-real-steam" ? null : steam))
+        {
+            Frame(window, Path.Combine(output, "01-start.png"));
+            var opening = Contents(window).OfType<Button>().ToList();
+            Check(opening.Count == 1 && opening[0].Text == "Choose save…", "Opening page must have one primary action");
+            Click(window, "Choose save…");
+            Check(savePrompts == 1 && folderPrompts == 0, "Unexpected dialog during automatic lookup");
+            if (mode == "flow-save-cancel")
+            {
+                Page(window, "Dressmaker Save Recovery");
+                return 0;
+            }
+            if (mode != "flow-auto" && mode != "flow-real-steam")
+            {
+                Page(window, "Locate Dressmaker");
+                Frame(window, Path.Combine(output, "02-locate.png"));
+                string reason = VisibleCopy(window);
+                Check(reason.Contains("Select the folder containing Dressmaker.exe."), "Folder instructions missing: " + reason);
+                bool unsupported = reason.IndexOf("unsupported", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   reason.IndexOf("not supported", StringComparison.OrdinalIgnoreCase) >= 0;
+                Check(unsupported == (mode == "flow-unsupported"), "Wrong discovery explanation: " + reason);
+                if (mode == "flow-cancel") Click(window, "Cancel");
+                else Click(window, "Browse for Dressmaker folder…");
+                if (mode == "flow-picker-cancel" || mode == "flow-cancel")
+                {
+                    Page(window, "Dressmaker Save Recovery");
+                    Check(folderPrompts == (mode == "flow-picker-cancel" ? 1 : 0), "Cancel opened another dialog");
+                    return 0;
+                }
+                if (mode == "flow-retry")
+                {
+                    Page(window, "Locate Dressmaker");
+                    Check(VisibleCopy(window) != reason, "Wrong folder did not update the explanation");
+                    Frame(window, Path.Combine(output, "03-wrong-folder.png"));
+                    Click(window, "Browse for Dressmaker folder…");
+                }
+            }
+            Page(window, "Review fabrics");
+            Check(savePrompts == 1, "First selection was discarded");
+            Check(Path.GetFullPath(source) == (string)Field(Field(window, "review"), "SourcePath"),
+                  "Wrong save reviewed after finding the game");
+            Check(folderPrompts == (mode == "flow-retry" ? 2 : mode == "flow-unsupported" ? 1 : 0),
+                  "Unexpected number of folder prompts");
+            if (mode == "flow-retry")
+            {
+                // The simulated Steam library is still empty, and the picker has
+                // no more answers. Only a cached, verified installation can pass.
+                Click(window, "Choose another save…");
+                Page(window, "Review fabrics");
+                Check(savePrompts == 2 && folderPrompts == 2, "Verified manual installation was not reused");
+                Check(Path.GetFullPath(secondSave) == (string)Field(Field(window, "review"), "SourcePath"),
+                      "The second selection still shows the first save");
+            }
+            Console.WriteLine(mode + ": " + savePrompts + " save selection(s), " + folderPrompts + " folder selection(s)");
+            return 0;
+        }
+    }
+
+    // The test supplies dialog answers. Starting without an OLE window lets the
+    // thread move to the private desktop before creating the app's controls.
+    [MTAThread]
     private static int Main(string[] args)
     {
         try
         {
+            PrivateDesktop();
             // exe, installed game directory, two-pack input, verified candidate, new output parent, optional trial.
             string output = args[4];
             Directory.CreateDirectory(output);
@@ -50,18 +195,24 @@ internal static class WindowsPlayerCheck
                 .Invoke(null, null);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using (var window = (Form)Activator.CreateInstance(app.GetType("RecoveryWindow", true), true))
+            if (args.Length == 6 && args[5].StartsWith("flow-", StringComparison.Ordinal))
+                return CheckFlow(app, args, output);
+
+            using (var window = NewWindow(app, () => args[2], () => args[1], Path.Combine(output, "empty-steam")))
             {
                 Frame(window, Path.Combine(output, "01-start.png"));
                 bool unknown = args.Length == 6 && args[5] == "unknown";
-                try { Call(window, "LoadSelected", args[2], args[1]); }
-                catch (TargetInvocationException e) {
-                    if (!unknown) throw;
-                    Console.WriteLine("Unsupported installation rejected: " + e.GetBaseException().Message);
+                Click(window, "Choose save…");
+                Page(window, "Locate Dressmaker");
+                Click(window, "Browse for Dressmaker folder…");
+                if (unknown)
+                {
+                    Page(window, "Locate Dressmaker");
+                    Console.WriteLine("Unusable installation rejected. " + VisibleCopy(window));
                     Check(Directory.GetDirectories(output).Length == 0, "Unsupported input created a recovery folder");
                     return 0;
                 }
-                Check(!unknown, "Unknown installation was accepted");
+                Page(window, "Review fabrics");
                 Handles(window);
                 var list = (ListView)Field(window, "list");
                 if (args.Length == 6 && args[5] == "clean")

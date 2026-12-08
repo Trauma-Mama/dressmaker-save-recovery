@@ -144,6 +144,23 @@ class SelectiveCoreTests(unittest.TestCase):
         data["ownedFabricPieces"][0]["length"] = "12m"
         self.run_plans({}, raw=json.dumps(data), error="length")
 
+    def test_damaged_saves_report_the_offending_position(self):
+        original = json.dumps(fixture())
+        for text, offset in [(original[:-1], len(original) - 1),
+                             (original[:-1] + "]", len(original) - 1),
+                             (original + "  {}", len(original) + 2)]:
+            with self.subTest(offset=offset, ending=text[-4:]):
+                self.run_plans({}, raw=text, error=f"offset {offset}.")
+
+    def test_preserves_brackets_inside_game_text_and_exact_float_spelling(self):
+        data = fixture()
+        data["future"] = {"caption": "Sketch [2}: two {blue] panels"}
+        text = json.dumps(data, indent=2).replace("0.123", "1.2300e-1")
+        for report in self.run_plans({A[:32]: COTTON}, raw=text):
+            self.assertGreater(len(report["changes"]), 0)
+            self.assertIn('"caption": "Sketch [2}: two {blue] panels"', report["repaired"])
+            self.assertIn('"grainQuality": 1.2300e-1', report["repaired"])
+
 
 if __name__ == "__main__":
     unittest.main()

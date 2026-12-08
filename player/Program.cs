@@ -1,11 +1,13 @@
 using System;
-using System.IO;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Windows.Forms;
 
 internal static class Program
 {
-    private static string managed;
+    private static WindowsCatalog catalog;
+    private static readonly Dictionary<string, Assembly> readerAssemblies =
+        new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
 
     [STAThread]
     private static void Main()
@@ -23,16 +25,24 @@ internal static class Program
 
     internal static void UseGame(WindowsCatalog verified)
     {
-        managed = verified.ManagedDirectory;
+        lock (readerAssemblies) catalog = verified;
     }
 
     private static Assembly ResolveGameAssembly(object sender, ResolveEventArgs args)
     {
-        if (managed == null) return null;
-        var name = new AssemblyName(args.Name).Name;
-        if (String.IsNullOrEmpty(name) || name != Path.GetFileName(name) ||
-            name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase)) return null;
-        string path = Path.Combine(managed, name + ".dll");
-        return File.Exists(path) ? Assembly.LoadFrom(path) : null;
+        string name = new AssemblyName(args.Name).Name;
+        if (String.IsNullOrEmpty(name)) return null;
+        lock (readerAssemblies)
+        {
+            if (catalog == null) return null;
+            Assembly assembly;
+            if (readerAssemblies.TryGetValue(name, out assembly)) return assembly;
+            byte[] image = catalog.GetReaderImage(name);
+            if (image == null) return null;
+            // Loading the verified bytes also keeps CLR dependency probing out of the game folder.
+            assembly = Assembly.Load(image);
+            readerAssemblies.Add(name, assembly);
+            return assembly;
+        }
     }
 }
