@@ -20,3 +20,21 @@ jobs:
       - run: python -B tests/test_windows_save_slots.py -v
       - name: Check Steam library and manifest discovery
         run: python -B tests/test_steam_discovery.py -v
+  native-reader:
+    name: Native archived commission reader
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compile the reader and run the standalone tests
+        working-directory: docs/native-integration
+        shell: powershell
+        run: |
+          $check = Join-Path ([IO.Path]::GetTempPath()) ('DressmakerArchiveCheck-' + [guid]::NewGuid() + '.exe')
+          try {
+              & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /warnaserror+ "/out:$check" ArchivedCommissionReader.cs ArchivedCommissionReaderTests.cs
+              if ($LASTEXITCODE -ne 0) { throw "Native reader compilation failed (exit $LASTEXITCODE)." }
+              & $check
+              if ($LASTEXITCODE -ne 0) { throw "Native reader checks failed (exit $LASTEXITCODE)." }
+          } finally {
+              [IO.File]::Delete($check)
+          }
