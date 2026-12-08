@@ -1,5 +1,7 @@
 # Dressmaker Save Recovery
 
+[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.2.0-preview.4/Dressmaker-Save-Recovery-Windows-v0.2.0-preview.4.zip) · [Release notes for v0.2.0-preview.4](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.2.0-preview.4)
+
 Use Dressmaker Save Recovery when you’ve removed a fabric mod and want to choose what replaces it on your dress. The Windows app shows which panels, swatches and rolls use each fabric, then writes a separate copy of your old save. If your mod loader already opens the dress and you’re happy with its placeholder, you can keep playing. Reinstalling the pack can bring back the original print.
 
 **Windows preview · ordinary Steam build 27172267 and public beta 27200779.** We tested the original Pink Christmas and Nyan fabric packs together on one completed dress. Removing Pink and selecting white cotton preserved the rainbow sleeves, their swatch, and all 7.5 m of Nyan fabric through a full game restart. Yuuma’s loader also opened the unedited save with a placeholder. Restoring Pink brought back its original print. [Two-pack test results](docs/TWO-PACK-RESULTS.md)
