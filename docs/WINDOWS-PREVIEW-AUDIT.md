@@ -33,3 +33,5 @@ The packaged app ran on Windows against beta build `27200779`. The earlier in-ga
 The opening screen now uses a paper backdrop, a ribbon bookmark and an original sewing illustration embedded in the executable. We checked the opening, fabric review, folder fallback and export screens. At both the default window size and the 790 × 600 minimum, the instructions wrapped and the replacement controls fit. All six navigation tests passed against the packaged app. The two-pack export matched the original and recovered save hashes above.
 
 The SHA-256 for `Dressmaker-Save-Recovery-Windows-v0.2.0-preview.3.zip` is `a0838e23a3bc080c087fd84ad56ee13db823c68fc181f1bd8aa3a20446aa366e`.
+
+Preview `0.2.0-preview.4` uses Segoe Print for headings and buttons. The packaged app passed the same six navigation checks and produced the same two-pack recovery at both window sizes. Its ZIP has SHA-256 `77b7e6c501e16a58d8b0a12377338af25f4f76b57dd5f213c20ef3748157c004`.

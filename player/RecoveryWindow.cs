@@ -15,9 +15,10 @@ internal sealed class RecoveryWindow : Form
     private static readonly Color PageColor = HighContrast ? SystemColors.Window : Color.FromArgb(254, 249, 238);
     private static readonly Color Brass = HighContrast ? SystemColors.WindowText : Color.FromArgb(172, 140, 101);
     private static readonly Color Rose = HighContrast ? SystemColors.WindowText : Color.FromArgb(145, 65, 70);
-    private readonly Font titleFont = new Font("Georgia", 21f, FontStyle.Bold);
-    private readonly Font leadFont = new Font("Georgia", 16f);
-    private readonly Font buttonFont = new Font("Georgia", 10.5f, FontStyle.Bold);
+    private const string DisplayFace = "Segoe Print";
+    private readonly Font titleFont = new Font(DisplayFace, 20f, FontStyle.Bold);
+    private readonly Font leadFont = new Font(DisplayFace, 14.5f);
+    private readonly Font buttonFont = new Font(DisplayFace, 10f, FontStyle.Bold);
     private readonly Font bodyFont = new Font("Segoe UI", 10f);
     private readonly Bitmap sewingNotions;
     private readonly Panel page = new Panel { Dock = DockStyle.Fill, Padding = new Padding(22, 14, 22, 10) };
@@ -86,7 +87,7 @@ internal sealed class RecoveryWindow : Form
 
     private Label Copy(string value, bool lead = false)
     {
-        return new Label { Text = value, Font = lead ? leadFont : bodyFont,
+        return new Label { Text = value, Font = lead ? leadFont : bodyFont, AutoSize = lead,
                            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     }
 
