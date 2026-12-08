@@ -1,6 +1,6 @@
 # Dressmaker Save Recovery
 
-[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.3.0-preview.3/Dressmaker-Save-Recovery-Windows-v0.3.0-preview.3.zip) · [Release notes for v0.3.0-preview.3](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.3.0-preview.3)
+[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.3.0-preview.3/Dressmaker-Save-Recovery-Windows-v0.3.0-preview.3.zip) · [**Developer handoff**](docs/native-integration/README.md) · [Original test save and logs](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/rose-legacy-import-report-1/Dressmaker-Rose-Legacy-Save-Bug-Report.zip) · [Release notes for v0.3.0-preview.3](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.3.0-preview.3)
 
 Use Dressmaker Save Recovery to open or repair a copy of an old Windows save after removing a mod. Choose what replaces a missing print, remove an unwanted accessory or unused pattern, or reopen a completed dress whose story pack and cache are gone. If your loader already opens the dress and you’re happy with how it looks, you can keep playing. Reinstalling the original pack can bring back its appearance and story.
 
@@ -57,7 +57,7 @@ The original appearance can be recovered by restoring the supplying content pack
 
 ## For the game developers
 
-Rose’s completed commission exposed a legacy import failure when its story pack and cache were both missing. The bug report includes the exact error and reproduction steps. The handoff explains the proposed native fix, with a C# reader and tests. [Bug report](docs/ROSE-LEGACY-IMPORT.md) · [Developer handoff](docs/native-integration/README.md) · [Test save and logs](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/rose-legacy-import-report-1)
+With Rose’s story pack and its cache both missing, one completed commission prevented an entire Windows legacy slot from importing. A loader-supplied definition reopened the dress on two builds. The revised native handoff includes the C# reader, its standalone check and a playtest for the game team’s own build. The original evidence ZIP includes the test save, logs and `START-HERE.md`. [Native handoff](docs/native-integration/README.md) · [Original test save and logs](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/rose-legacy-import-report-1/Dressmaker-Rose-Legacy-Save-Bug-Report.zip) · [Bug report and discussion](https://github.com/Trauma-Mama/dressmaker-save-recovery/issues/1)
 
 The [C# component](integration/LegacyFabricRecovery.cs) lists each fabric use and its location in the legacy save. A host can supply its loaded fabric registry and a map of player-approved replacements. The component returns a candidate save in memory and a list of edits. It can run just before the existing legacy migration reads typed game objects.
 

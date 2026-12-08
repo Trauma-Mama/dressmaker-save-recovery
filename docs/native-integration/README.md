@@ -1,8 +1,20 @@
 # Let the sketchbook open a dress from a missing story pack
 
-[Jump to the TL;DR](#tldr)
+Read the saved commission ID and outcome before looking up a live quest. When a completed commission’s definition is missing, keep its identity and let the sketchbook open the finished dress by its saved dress ID. Restoring the pack can then reconnect the original story. This change addresses the Windows legacy slot that failed to import when both Rose’s story pack and its cache were missing.
 
-**Requested game change.** A completed dress should still open when the story pack that commissioned it is unavailable. Keep the commission's original identity and outcome so reinstalling the pack can restore its title and unlock the next visit.
+On two builds, supplying the missing definition through Yuuma’s loader reopened Rose’s dress and restoring the pack made Aster’s next visit playable. The C# reader has standalone tests. The playtest below checks the native integration in the game team’s own build.
+
+Start with the original evidence ZIP. Its `START-HERE.md` identifies the matching save folder, loader companions, and prerequisites for each build. The handoff ZIP contains the reader, its tests, this guide and the license. [Download the original test save and logs](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/rose-legacy-import-report-1/Dressmaker-Rose-Legacy-Save-Bug-Report.zip) · [Bug report and discussion](https://github.com/Trauma-Mama/dressmaker-save-recovery/issues/1)
+
+## Acceptance test for a native build
+
+1. **Prepare the original fixture.** Use an isolated installation and an empty test profile. Keep Yuuma’s Windows loader `0.8.0` and Nyan Pixel Space Cottons `1.0.0` so the dress’s remaining custom fabric resolves. Start with the matching legacy save, thumbnail and companion files. Leave *A Small Story*, its genuine story cache entry and the generated archive reference absent for this first import.
+2. **Import and reopen Rose’s finished dress.** In the candidate game build, open the slot, rotate the dress in Photo Mode, use **Save and Quit**, close the process and reopen it. Check that the run and sealed dress retain the original quest ID, the dress ID and the `Succeeded,2` outcome. Check the desk and pigeon for duplicate offers and verify that reopening the dress grants no reward.
+3. **Restore the genuine cache.** Keep the story pack absent. Rose’s original title, “Something for a quiet day,” and summary should return. The same dress should open and the next visit should remain unavailable.
+4. **Restore the full pack.** Ring the front desk bell, accept “Aster in blue,” take the three measurements and save. Relaunch the game and check the same active assignment and Rose’s completed dress.
+5. **Exercise the other reader outcomes.** Import a fresh fixture with its working pack and check its usual behavior. With an active commission’s definition missing, its saved progress should remain available when the pack returns. A malformed reference should reach the existing damaged-save recovery path.
+
+For the optional comparison on the original release or beta, use a separate fresh copy. The supplied `optional-control` definition demonstrates the loader-assisted recovery in those builds. Keep that file out of the native playtest. [Original comparison results](#what-changed-the-result) · [Integration points](#where-to-integrate) · [Standalone source check](#source-in-this-handoff)
 
 ## How we traced the failure
 
@@ -22,7 +34,7 @@ In the full bug-report ZIP, each build's `01-missing-story/Unity.log` records th
 
 We tested Windows Steam release `27172267` and public beta `27200779` with Yuuma's Windows loader `0.8.0`. Dressmaker's legacy build `26043449` wrote the controlled fixture. It contained a finished dress assigned to Rose's successful commission in *A Small Story*. We had already dealt with the separate missing fabric and accessory references before starting this comparison.
 
-1. Prepare a copy of a legacy slot with the completed `example.story-starter.rose_daywear` commission. Keep its sewn dress, thumbnail and recorded outcome.
+1. Follow `START-HERE.md` in the original evidence ZIP to copy the matching build’s slot into an empty test profile. The fixture contains the completed `example.story-starter.rose_daywear` commission, its dress and thumbnail. Keep Nyan Pixel Space Cottons `1.0.0` installed.
 2. In a disposable installation, remove the story pack and its entry in the loader's story cache. Open the copy in an empty slot.
 3. Observe the failure during legacy import. On both builds the registered-asset lookup threw `KeyNotFoundException` for quest GUID `c0f0a1d98b3c112a701dc21b9548a4b1`. The game then logged `Save conversion failed for slot 0: Legacy save could not be read`.
 
@@ -43,7 +55,7 @@ The community tool supplied its historical definition through the loader. That t
 
 ## Where to integrate
 
-1. **Read the commission envelope before resolving content.** In the legacy import path (`SaveConversion.LoadLegacy` in the tested beta), read the raw `questDefinition`, recorded outcome and the containing collection before any typed conversion attempts to construct a quest asset. Do this after the base game and mods finish registering content. Bind the adapter's lookup to a non-throwing lookup in the game's registered quest catalog. Restrict this behavior to the quest-reference field. Keep the ordinary error and backup paths for a damaged save.
+1. **Read the saved commission before resolving its definition.** In the legacy import path (`SaveConversion.LoadLegacy` in the tested beta), read the raw `questDefinition`, recorded outcome and the containing collection before any typed conversion attempts to construct a quest asset. Do this after the base game and mods finish registering content. Bind the adapter's lookup to a non-throwing lookup in the game's registered quest catalog. Restrict this behavior to the quest-reference field. Keep the ordinary error and backup paths for a damaged save.
 2. **Save the original reference in both linked records.** A completed commission with a valid missing reference can be archived. Carry its original reference, outcome, dress/thumbnail identity, run link, panel state and swatch placements into the existing migration. The run's completed-commission record and the sealed dress both contain a quest reference. Their readers and writers must round-trip it, including on the next normal save. Use the same lookup when reopening the split save.
 3. **Let history render without making it playable.** When the quest asset is unavailable, let the sketchbook open the sealed dress by its saved ID. Display a saved title and client when available, otherwise a neutral archive label. Keep historical entries out of offer generation, dialogue, reward and completion events. For an active quest with missing rules, preserve its progress and identify the pack the player needs to resume. Evaluate future prerequisites against the saved identity and outcome when the real content returns.
 4. **Use the existing migration safeguards.** Keep the untouched legacy file and its matching backup. Stage and verify the converted records before promoting them. Then close the process and reopen the slot, including the dress itself. A slot-local recovery needs no generated file in a shared game directory.
@@ -63,36 +75,22 @@ Call `ArchivedCommissionReader.Read<T>(savedReference, inCompletedHistory, saved
 | `NeedsPack` | Preserve the record. Offer to restore its definition before resuming any gameplay that depends on it. |
 | `InvalidReference` | Preserve the input for diagnostics and run the existing damaged-save recovery path. |
 
-The source checks run in Windows PowerShell from the extracted handoff folder.
+Open Windows PowerShell in the extracted handoff folder and run this check. A passing run prints `Archived commission reader checks passed.`
 
 ```powershell
 $check = Join-Path ([IO.Path]::GetTempPath()) ('DressmakerArchiveCheck-' + [guid]::NewGuid() + '.exe')
 try {
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /warnaserror+ "/out:$check" ArchivedCommissionReader.cs ArchivedCommissionReaderTests.cs
-    if ($LASTEXITCODE -eq 0) { & $check }
+    if ($LASTEXITCODE -ne 0) { throw "Native reader compilation failed (exit $LASTEXITCODE)." }
+    & $check
+    if ($LASTEXITCODE -ne 0) { throw "Native reader checks failed (exit $LASTEXITCODE)." }
 } finally {
     [IO.File]::Delete($check)
 }
 ```
-
-## Acceptance test for a native build
-
-Repeat the four cases above **without installing the community archive reference**. With the pack absent, require a render and rotation in Photo Mode, a normal save and a cold reopen. Confirm the original quest ID, outcome and dress survive in the new records. Restore the story, accept its real successor, and reopen that assignment. Also test a working pack, an active missing quest and a corrupt reference. Corrupt input must stay distinguishable from an unavailable asset, and opening an archived dress must never award progress a second time.
 
 ## Credit if this ships
 
 If this investigation or reference reader helps you ship a fix, I’d appreciate a mention in the patch notes where players will see it. You’re welcome to use this line.
 
 > Thanks to [Trauma-Mama](https://steamcommunity.com/id/Shoyoroll) for reproducing the legacy save issue, testing recovery across two Windows builds, and proposing the fix for missing story commissions.
-
-## TL;DR
-
-A player who removes a story mod can lose access to an entire legacy slot even though the finished dress is still in the save. We reproduced this with Rose’s completed commission from A Small Story on Windows Steam release 27172267 and public beta 27200779. With the pack and its cache removed, importing the slot stopped when the game looked up Rose’s quest ID. The save still contained the successful outcome, the sewn dress and its thumbnail.
-
-We kept the save identical for every comparison. For the first recovery, the community app generated a single historical commission definition carrying Rose’s original quest ID. With that definition installed through Yuuma’s loader, the game opened the sketchbook, displayed the dress in Photo Mode and rotated it on the mannequin. We saved, quit, launched the game again and reopened the dress on both builds. The front desk and the pigeon offered no new commission from the historical entry.
-
-Restoring the genuine cache brought back the title “Something for a quiet day” and its original summary. Restoring the full pack let us ring the bell and accept “Aster in blue,” the next visit in the story. After taking three measurements, we saved and quit. Both builds reopened the same active assignment and kept Rose’s completed dress. We stopped there, before sewing Aster’s dress.
-
-For a native fix, read the saved quest identity and outcome before asking the registered content catalog for a quest object. If a completed commission has a valid ID whose definition is missing, retain that ID in the run record and the sealed dress. Open the dress by its saved identity, use an archived title where necessary, and keep the entry out of dialogue, offers and rewards. An active commission with missing rules should wait for its real pack. A malformed reference should follow the existing damaged save recovery path.
-
-The enclosed reader and its tests compile independently of Unity and the loader. The game team would connect the reader to the importer, archive writer and sketchbook, then repeat the missing pack and restored pack tests in a native build. Start with the same legacy input, retain its backup, and verify the new records after a normal save and a fresh launch. The game already writes separate profile, run and dress files. Keeping that layout allows the fix to focus on the one dependency that prevented a finished dress from opening.
