@@ -1,0 +1,23 @@
+name: Report a recovery result
+description: Share a reproducible failure or a verified recovery with a fabric pack.
+title: "Recovery result: "
+body:
+  - type: input
+    id: build
+    attributes:
+      label: Game build, branch and operating system
+      placeholder: Windows, publicbeta, build 27200779
+    validations:
+      required: true
+  - type: input
+    id: pack
+    attributes:
+      label: Fabric pack and mod loader versions
+      description: Include the name of the missing fabric or its ID if you know it.
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened?
+      description: Describe the original symptom, the recovery you tried, and what you saw after opening the dress and reloading the slot. If there was an error, include its first line.
+    validations:
+      required: true
