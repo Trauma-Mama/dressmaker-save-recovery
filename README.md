@@ -15,6 +15,8 @@ Use Dressmaker Save Recovery when you’ve removed a fabric mod and want to choo
 
 <img src="docs/images/choose-save.png" width="660" alt="Dressmaker Save Recovery opening screen with the Choose save button">
 
+In the [fabric review screen](docs/images/review-fabrics.png), the Pink Christmas fabric is marked for replacement with white cotton. The Nyan fabric on the sleeves is set to **Keep**.
+
 | Where the missing fabric appears | What recovery does |
 | --- | --- |
 | Owned fabric roll | Removes that roll and its length |

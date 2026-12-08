@@ -27,3 +27,9 @@ The ZIP contains the unsigned `Dressmaker Save Recovery.exe`, `READ ME.txt`, and
 The final local run passed 61 tests. Two individual checks and one test class needed both game installations and were skipped. The six packaged navigation tests used the executable extracted from the ZIP above. They supplied file and folder choices to the actual form buttons on a private Windows desktop.
 
 The packaged app ran on Windows against beta build `27200779`. The earlier in-game tests covered ordinary build `27172267` as well. They included opening the dress in Photo Mode, saving, and reopening it after a restart. Only the beta was installed for this audit. The [two-pack results](TWO-PACK-RESULTS.md) record what each game build rendered and saved.
+
+## Interface update in 0.2.0-preview.3
+
+The opening screen now uses a paper backdrop, a ribbon bookmark and an original sewing illustration embedded in the executable. We checked the opening, fabric review, folder fallback and export screens. At both the default window size and the 790 × 600 minimum, the instructions wrapped and the replacement controls fit. All six navigation tests passed against the packaged app. The two-pack export matched the original and recovered save hashes above.
+
+The SHA-256 for `Dressmaker-Save-Recovery-Windows-v0.2.0-preview.3.zip` is `a0838e23a3bc080c087fd84ad56ee13db823c68fc181f1bd8aa3a20446aa366e`.

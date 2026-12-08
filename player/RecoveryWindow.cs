@@ -7,13 +7,23 @@ using System.Windows.Forms;
 
 internal sealed class RecoveryWindow : Form
 {
-    private static readonly Color Ink = Color.FromArgb(35, 50, 50);
-    private static readonly Color Teal = Color.FromArgb(29, 91, 88);
-    private static readonly Color Paper = Color.FromArgb(249, 247, 242);
+    private static readonly bool HighContrast = SystemInformation.HighContrast;
+    private static readonly Color Ink = HighContrast ? SystemColors.WindowText : Color.FromArgb(59, 43, 36);
+    private static readonly Color Walnut = HighContrast ? SystemColors.Highlight : Color.FromArgb(69, 47, 39);
+    private static readonly Color Cream = HighContrast ? SystemColors.HighlightText : Color.FromArgb(255, 246, 224);
+    private static readonly Color Paper = HighContrast ? SystemColors.Window : Color.FromArgb(245, 237, 222);
+    private static readonly Color PageColor = HighContrast ? SystemColors.Window : Color.FromArgb(254, 249, 238);
+    private static readonly Color Brass = HighContrast ? SystemColors.WindowText : Color.FromArgb(172, 140, 101);
+    private static readonly Color Rose = HighContrast ? SystemColors.WindowText : Color.FromArgb(145, 65, 70);
+    private readonly Font titleFont = new Font("Georgia", 21f, FontStyle.Bold);
+    private readonly Font leadFont = new Font("Georgia", 16f);
+    private readonly Font buttonFont = new Font("Georgia", 10.5f, FontStyle.Bold);
+    private readonly Font bodyFont = new Font("Segoe UI", 10f);
+    private readonly Bitmap sewingNotions;
     private readonly Panel page = new Panel { Dock = DockStyle.Fill, Padding = new Padding(22, 14, 22, 10) };
     private readonly FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
     private readonly Label status = new Label { AutoEllipsis = true, Dock = DockStyle.Fill };
-    private readonly Label heading = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly Label heading = new Label { Dock = DockStyle.Fill, Margin = Padding.Empty, TextAlign = ContentAlignment.MiddleLeft };
     private RecoveryReview review;
     private RecoveryFiles.ExportResult export;
     private ListView list;
@@ -44,7 +54,9 @@ internal sealed class RecoveryWindow : Form
         this.pickGameFolder = pickGameFolder ?? ShowGameFolderPicker;
         this.discoverGame = discoverGame ?? SteamInstallation.FindVerifiedGame;
         Text = "Dressmaker Save Recovery";
-        Font = new Font("Segoe UI", 10f);
+        Font = bodyFont;
+        using (var art = typeof(RecoveryWindow).Assembly.GetManifestResourceStream("Dressmaker.SewingNotions.png"))
+        using (var image = Image.FromStream(art)) sewingNotions = new Bitmap(image);
         BackColor = Paper;
         ForeColor = Ink;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -54,13 +66,15 @@ internal sealed class RecoveryWindow : Form
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 75));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 49));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        heading.Font = new Font(Font.FontFamily, 21, FontStyle.Bold);
-        heading.Padding = new Padding(22, 0, 5, 0);
-        heading.BackColor = Teal;
-        heading.ForeColor = Color.White;
-        actions.Padding = new Padding(20, 2, 0, 0);
+        heading.Font = titleFont;
+        heading.Padding = new Padding(63, 0, 12, 0);
+        heading.BackColor = Walnut;
+        heading.ForeColor = Cream;
+        heading.Paint += PaintCover;
+        actions.AutoSize = true;
+        actions.Padding = new Padding(20, 2, 0, 4);
         status.Padding = new Padding(22, 5, 10, 0);
         layout.Controls.Add(heading, 0, 0);
         layout.Controls.Add(page, 0, 1);
@@ -70,19 +84,55 @@ internal sealed class RecoveryWindow : Form
         StartPage();
     }
 
-    private static Label Copy(string value, float size = 10f)
+    private Label Copy(string value, bool lead = false)
     {
-        return new Label { Text = value, Font = new Font("Segoe UI", size),
+        return new Label { Text = value, Font = lead ? leadFont : bodyFont,
                            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+    }
+
+    private void PaintCover(object sender, PaintEventArgs e)
+    {
+        if (HighContrast) return;
+        var g = e.Graphics;
+        var state = g.Save();
+        float scale = g.DpiX / 96f;
+        g.ScaleTransform(scale, scale);
+        float h = heading.Height / scale, w = heading.Width / scale;
+        using (var brass = new Pen(Brass))
+        using (var ribbon = new SolidBrush(Rose))
+        {
+            g.DrawLine(brass, 0, h - 5, w, h - 5);
+            g.FillPolygon(ribbon, new[] { new PointF(26, 0), new PointF(44, 0), new PointF(44, h - 12),
+                new PointF(35, h - 20), new PointF(26, h - 12) });
+        }
+        g.Restore(state);
+    }
+
+    private static void PaintPaper(object sender, PaintEventArgs e)
+    {
+        if (HighContrast) return;
+        var panel = (Control)sender;
+        var g = e.Graphics;
+        float inset = 5 * g.DpiX / 96f;
+        using (var rule = new Pen(Brass))
+        {
+            g.DrawRectangle(rule, 0, 0, panel.ClientSize.Width - 1, panel.ClientSize.Height - 1);
+            g.DrawRectangle(rule, inset, inset, panel.ClientSize.Width - 2 * inset - 1, panel.ClientSize.Height - 2 * inset - 1);
+        }
     }
 
     private Button ActionButton(string caption, Action handler, bool primary = false)
     {
         var button = new Button { Text = caption, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                  Padding = new Padding(8, 3, 8, 3), FlatStyle = FlatStyle.Flat };
-        button.ForeColor = primary ? Color.White : Ink;
-        button.BackColor = primary ? Teal : Color.White;
-        button.FlatAppearance.BorderColor = primary ? Teal : Color.Silver;
+                                  Font = buttonFont, Padding = new Padding(10, 4, 10, 4), FlatStyle = FlatStyle.Flat };
+        button.ForeColor = primary ? Cream : Ink;
+        button.BackColor = primary ? Walnut : PageColor;
+        button.FlatAppearance.BorderColor = Brass;
+        if (!HighContrast)
+        {
+            button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(91, 62, 48) : Paper;
+            button.FlatAppearance.MouseDownBackColor = primary ? Ink : Color.FromArgb(232, 216, 193);
+        }
         button.Click += delegate { Try(handler); };
         return button;
     }
@@ -105,6 +155,7 @@ internal sealed class RecoveryWindow : Form
         updating = true;
         while (page.Controls.Count > 0) page.Controls[0].Dispose();
         while (actions.Controls.Count > 0) actions.Controls[0].Dispose();
+        actions.Visible = true;
         updating = false;
         status.Text = "";
     }
@@ -112,16 +163,46 @@ internal sealed class RecoveryWindow : Form
     private void StartPage()
     {
         ResetPage("Dressmaker Save Recovery");
-        var content = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 3,
-                                              AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
-        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
-        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
-        content.Controls.Add(Copy("Choose the legacy save you want to recover.", 16));
-        content.Controls.Add(Copy("Select a player.json file or its legacy backup. The app will look for Dressmaker in your Steam libraries."));
-        content.Controls.Add(Copy("If you still have the missing pack, restoring it lets you keep the original fabric on your dress."));
-        page.Controls.Add(content);
-        actions.Controls.Add(ActionButton("Choose save…", ChooseSave, true));
+        actions.Visible = false;
+        var sheet = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3,
+            BackColor = PageColor, Padding = new Padding(32, 17, 24, 17) };
+        sheet.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 59));
+        sheet.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 41));
+        sheet.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        sheet.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        sheet.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        sheet.Paint += PaintPaper;
+        page.Controls.Add(sheet);
+        var content = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 0, 14, 0) };
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        sheet.Controls.Add(content, 0, 1);
+        var title = Copy("Choose a save to recover", true);
+        title.AutoSize = true;
+        title.ForeColor = Rose;
+        title.Margin = new Padding(0, 0, 0, 12);
+        content.Controls.Add(title);
+        var instruction = Copy("Select your old player.json file or a legacy backup. The app will look for Dressmaker in your Steam libraries.");
+        instruction.AutoSize = true;
+        instruction.Margin = Padding.Empty;
+        content.Controls.Add(instruction);
+        var choose = ActionButton("Choose save…", ChooseSave, true);
+        choose.Margin = new Padding(0, 17, 0, 20);
+        content.Controls.Add(choose);
+        var tip = Copy("If you still have the missing fabric pack, reinstalling it can bring back the original print.");
+        tip.AutoSize = true;
+        tip.Margin = Padding.Empty;
+        content.Controls.Add(tip);
+        content.ClientSizeChanged += delegate {
+            int width = content.ClientSize.Width;
+            if (width > 0)
+                title.MaximumSize = instruction.MaximumSize = tip.MaximumSize = new Size(width, 0);
+        };
+        var illustration = new PictureBox { Image = sewingNotions, SizeMode = PictureBoxSizeMode.Zoom,
+            Dock = DockStyle.Fill, TabStop = false, AccessibleRole = AccessibleRole.Graphic,
+            AccessibleName = "Sewing notions", Margin = new Padding(4, 8, 4, 8) };
+        sheet.Controls.Add(illustration, 1, 0);
+        sheet.SetRowSpan(illustration, 3);
         status.Text = "Windows · Legacy fabric recovery";
     }
 
@@ -171,7 +252,7 @@ internal sealed class RecoveryWindow : Form
         ResetPage("Locate Dressmaker");
         var body = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 3, Height = 154 };
         body.Controls.Add(Copy(reason));
-        body.Controls.Add(Copy("Select the folder containing Dressmaker.exe.", 14));
+        body.Controls.Add(Copy("Select the folder containing Dressmaker.exe.", true));
         body.Controls.Add(Copy("This preview supports Windows builds 27172267 (ordinary release) and 27200779 (public beta)."));
         page.Controls.Add(body);
         actions.Controls.Add(ActionButton("Browse for Dressmaker folder…", delegate { BrowseForGame(file); }, true));
@@ -218,13 +299,14 @@ internal sealed class RecoveryWindow : Form
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 49));
+        body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
         page.Controls.Add(body);
         body.Controls.Add(Copy(review.Choices.Count == 0 ?
             "All fabric references match this build’s stock catalog. You can export an unchanged copy." :
             "Every custom fabric starts on Keep. Mark a fabric missing only when you want to remove its rolls and replace it on dresses and swatches."), 0, 0);
         list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false,
+                              ForeColor = Ink, BackColor = PageColor, BorderStyle = BorderStyle.FixedSingle,
                               HideSelection = false, AccessibleName = "Custom fabrics" };
         list.Columns.Add("Fabric", 220);
         list.Columns.Add("Recorded pack", 155);
@@ -243,7 +325,7 @@ internal sealed class RecoveryWindow : Form
             list.Items.Add(row);
         }
         body.Controls.Add(list, 0, 1);
-        var editor = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
+        var editor = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Padding = new Padding(0, 6, 0, 3) };
         mark = new CheckBox { Text = "Mark missing", AutoSize = true, Margin = new Padding(4, 6, 10, 0) };
         replacements = new ComboBox { Width = 240, DropDownStyle = ComboBoxStyle.DropDownList,
                                       AccessibleName = "Verified stock replacement" };
@@ -350,7 +432,7 @@ internal sealed class RecoveryWindow : Form
         var slots = WindowsSaveSlots.Inspect(saveRoot, account);
         var free = slots.Where(s => s.Eligible).ToArray();
         var body = new TableLayoutPanel { Dock = DockStyle.Top, Height = 246, ColumnCount = 1, RowCount = 4 };
-        body.Controls.Add(Copy("Your original, recovered save and change report are in this folder.", 14));
+        body.Controls.Add(Copy("Your original, recovered save and change report are in this folder.", true));
         body.Controls.Add(new TextBox { Text = export.DirectoryPath, ReadOnly = true, Dock = DockStyle.Fill });
         string message = trialPlaced ? "The copy is in its own slot. Open Dressmaker to try the recovered dress." :
             (free.Length > 0 ? "To try the copy, close Dressmaker and choose an empty slot." :
@@ -380,5 +462,16 @@ internal sealed class RecoveryWindow : Form
         actions.Controls.Add(ActionButton("Choose another save…", ChooseSave));
         status.Text = export.MissingThumbnails.Length == 0 ? "Available thumbnails included" :
             export.MissingThumbnails.Length + " thumbnail(s) could not be found. See the report.";
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (!disposing) return;
+        if (sewingNotions != null) sewingNotions.Dispose();
+        titleFont.Dispose();
+        leadFont.Dispose();
+        buttonFont.Dispose();
+        bodyFont.Dispose();
     }
 }

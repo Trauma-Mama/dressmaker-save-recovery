@@ -24,7 +24,9 @@ try {
     $sources = @((Join-Path $repo 'integration\LegacyFabricRecovery.cs')) +
         @(Get-ChildItem -LiteralPath (Join-Path $repo 'player') -File -Filter '*.cs' | Sort-Object Name | ForEach-Object FullName)
     $exe = Join-Path $payload $names[0]
+    $illustration = Join-Path $repo 'player\assets\sewing-notions.png'
     & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" /main:Program "/r:$framework" `
+        "/resource:$illustration,Dressmaker.SewingNotions.png" `
         "/r:$(Join-Path $managed 'netstandard.dll')" /r:System.Drawing.dll /r:System.Windows.Forms.dll `
         /r:System.Web.Extensions.dll @sources
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile the Windows app.' }
