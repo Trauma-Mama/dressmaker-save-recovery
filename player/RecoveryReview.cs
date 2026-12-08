@@ -88,46 +88,47 @@ internal sealed class RecoveryReview
                 Guid = g.Key, SavedName = g.First().Reference, Name = FriendlyName(g.First().Reference),
                 Uses = g.ToList(), ReplacementGuid = WhiteCotton
             }).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        packFileHash = ReadPackNames();
+        using (var file = RecoveryFiles.OpenPackFile(SourcePath + ".moddata.json"))
+        {
+            if (file == null) return;
+            packFileHash = RecoveryFiles.Digest(file);
+            file.Position = 0;
+            ReadPackNames(file);
+        }
     }
 
     // The loader records which pack owned a fabric when the player saved.
-    private string ReadPackNames()
+    private void ReadPackNames(FileStream file)
     {
-        string path = SourcePath + ".moddata.json";
-        try
+        const int maxBytes = 8 * 1024 * 1024;
+        if (file.Length > maxBytes) return;
+        Sidecar data;
+        using (var reader = new StreamReader(file))
         {
-            var file = new FileInfo(path);
-            if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0) return null;
-            const int maxBytes = 8 * 1024 * 1024;
-            Sidecar data;
-            string hash;
-            using (var stream = file.OpenRead())
-            {
-                if (stream.Length > maxBytes) return null;
-                hash = RecoveryFiles.Digest(stream);
-                stream.Position = 0;
-                using (var reader = new StreamReader(stream))
-                    data = new JavaScriptSerializer { MaxJsonLength = maxBytes }.Deserialize<Sidecar>(reader.ReadToEnd());
-            }
-            if (data == null || data.content == null) return null;
-            foreach (var fabric in Choices)
-            {
-                PackItem item;
-                if (data.content.TryGetValue(fabric.Guid, out item) && item != null && item.kind == "fabrics" &&
-                    !String.IsNullOrWhiteSpace(item.owner) && fabric.SavedName == fabric.Guid + "," + item.name)
-                {
-                    fabric.PackId = item.owner;
-                    fabric.PackName = String.IsNullOrWhiteSpace(item.modName) ? item.owner : item.modName;
-                }
-            }
-            return hash;
+            string text = reader.ReadToEnd();
+            // Older loader files can still be copied even when they have no usable pack names.
+            try { data = new JavaScriptSerializer { MaxJsonLength = maxBytes }.Deserialize<Sidecar>(text); }
+            catch (ArgumentException) { return; }
+            catch (InvalidOperationException) { return; }
         }
-        // Pack names are optional. Individual fabrics can still be reviewed without them.
-        catch (ArgumentException) { return null; }
-        catch (InvalidOperationException) { return null; }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        if (data == null || data.content == null) return;
+        foreach (var fabric in Choices)
+        {
+            PackItem item;
+            if (data.content.TryGetValue(fabric.Guid, out item) && item != null && item.kind == "fabrics" &&
+                !String.IsNullOrWhiteSpace(item.owner) && fabric.SavedName == fabric.Guid + "," + item.name)
+            {
+                fabric.PackId = item.owner;
+                fabric.PackName = String.IsNullOrWhiteSpace(item.modName) ? item.owner : item.modName;
+            }
+        }
+    }
+
+    private void VerifyPackFile(Stream file)
+    {
+        string currentHash = file == null ? null : RecoveryFiles.Digest(file);
+        if (currentHash != packFileHash)
+            throw new IOException("The mod loader’s pack information changed. Choose the save again to review its fabrics.");
     }
 
     public class Sidecar { public Dictionary<string, PackItem> content { get; set; } }
@@ -179,6 +180,6 @@ internal sealed class RecoveryReview
         foreach (string change in changes) report.AppendLine(change);
         if (changes.Count == 0) report.AppendLine("The recovered save is an exact copy of the original.");
         return RecoveryFiles.Export(SourcePath, SourceSha256, candidate, LegacyFabricRecovery.ThumbnailGuids(original),
-                                    report.ToString(), destination, Catalog.GameRoot, saveRoot, null, packFileHash);
+                                    report.ToString(), destination, Catalog.GameRoot, saveRoot, null, VerifyPackFile);
     }
 }

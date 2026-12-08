@@ -174,6 +174,14 @@ internal static class WindowsPlayerCheck
                 Check(Path.GetFullPath(secondSave) == (string)Field(Field(window, "review"), "SourcePath"),
                       "The second selection still shows the first save");
             }
+            if (mode == "flow-auto" || mode == "flow-retry")
+            {
+                Call(window, "WriteCopy", output);
+                Page(window, "Recovered copy created");
+                string recovered = Directory.GetFiles(output, "player.json", SearchOption.AllDirectories)
+                    .Single(p => Path.GetFileName(Path.GetDirectoryName(p)) == "recovered");
+                Check(Hash(recovered) == Hash(source), "An export with every fabric kept must match the original");
+            }
             Console.WriteLine(mode + ": " + savePrompts + " save selection(s), " + folderPrompts + " folder selection(s)");
             return 0;
         }

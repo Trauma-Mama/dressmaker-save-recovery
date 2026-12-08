@@ -5,5 +5,5 @@ using System.Reflection;
 [assembly: AssemblyProduct("Dressmaker Save Recovery")]
 [assembly: AssemblyCopyright("Copyright © 2026 Trauma-Mama")]
 [assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.4")]
-[assembly: AssemblyInformationalVersion("0.2.0-preview.4")]
+[assembly: AssemblyFileVersion("0.2.0.5")]
+[assembly: AssemblyInformationalVersion("0.2.0-preview.5")]

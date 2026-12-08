@@ -41,18 +41,18 @@ public static class RecoveryFiles
     internal static ExportResult Export(string sourcePath, string expectedSourceSha256, string repairedText,
                                         IEnumerable<string> thumbnailGuids, string changeReport, string destination,
                                         string gameDirectory, string liveSaveRoot, Action<string> beforePublish,
-                                        string reviewedPackFileHash = null)
+                                        Action<Stream> verifyPackFile = null)
     {
         if (repairedText == null || thumbnailGuids == null || changeReport == null)
             throw new ArgumentNullException("A candidate, thumbnail selection and change report are required.");
-        string source = FullPath(sourcePath), target = FullPath(destination);
+        string source = WindowsPath.FullPath(sourcePath), target = WindowsPath.FullPath(destination);
         var result = new ExportResult();
         using (var locks = new Handles())
         {
-            result.game = PinDirectory(FullPath(gameDirectory), locks);
+            result.game = PinDirectory(WindowsPath.FullPath(gameDirectory), locks);
             WindowsCatalog.Load(result.game);
             // An offline export also works before Dressmaker has created its data root.
-            result.liveRoot = ResolveDirectoryPath(FullPath(liveSaveRoot), locks);
+            result.liveRoot = ResolveDirectoryPath(WindowsPath.FullPath(liveSaveRoot), locks);
             string parent = PinDirectory(Path.GetDirectoryName(target), locks);
             target = Path.Combine(parent, Path.GetFileName(target));
             RejectExportLocation(target, result.game, result.liveRoot);
@@ -75,6 +75,11 @@ public static class RecoveryFiles
             if (!ids.SetEquals(thumbnailGuids) || !ids.SetEquals(LegacyFabricRecovery.ThumbnailGuids(repairedText)))
                 throw new IOException("Thumbnail references differ from the reviewed save.");
 
+            string sidecar = source + ".moddata.json";
+            FileStream mod = OpenPackFile(sidecar);
+            if (mod != null) locks.items.Push(mod);
+            if (verifyPackFile != null) verifyPackFile(mod);
+
             using (var stage = new Stage(parent))
             {
                 stage.MakeDirectory("original");
@@ -86,10 +91,6 @@ public static class RecoveryFiles
                 result.hashes["recovered/player.json"] = result.RecoveredSha256;
                 result.timestamps["recovered/player.json"] = timestamp;
                 var absent = new List<string>();
-                string sidecar = source + ".moddata.json";
-                FileStream mod = ReadLocked(sidecar, locks, true);
-                if (reviewedPackFileHash != null && (mod == null || Digest(mod) != reviewedPackFileHash))
-                    throw new IOException("The mod loader’s pack information changed. Choose the save again to review its fabrics.");
                 result.HasSidecar = mod != null;
                 if (mod == null) absent.Add(sidecar);
                 else CopyPair(stage, result, "player.json.moddata.json", mod, File.GetLastWriteTimeUtc(sidecar));
@@ -128,8 +129,7 @@ public static class RecoveryFiles
                     "Missing thumbnail IDs: " + (result.missing.Count == 0 ? "none" : String.Join(", ", result.missing)) +
                     Environment.NewLine + Environment.NewLine + changeReport + Environment.NewLine;
                 result.hashes["report.txt"] = stage.Write("report.txt", Utf8.GetBytes(report), null);
-                foreach (string path in absent) RequireMissing(path);
-                stage.Publish(target, result.hashes, beforePublish);
+                stage.Publish(target, result.hashes, absent, beforePublish);
                 result.DirectoryPath = target;
                 return result;
             }
@@ -177,7 +177,7 @@ public static class RecoveryFiles
         RequireGameClosed();
         using (var locks = new Handles())
         {
-            string root = PinDirectory(FullPath(liveSaveRoot), locks);
+            string root = PinDirectory(WindowsPath.FullPath(liveSaveRoot), locks);
             if (!String.Equals(root, export.liveRoot, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The requested save root differs from the reviewed export.");
             PinDirectory(export.game, locks);
@@ -334,16 +334,6 @@ public static class RecoveryFiles
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
     }
 
-    private static string FullPath(string path)
-    {
-        if (String.IsNullOrWhiteSpace(path) || path.Length < 3 || path[1] != ':' ||
-            (path[2] != '\\' && path[2] != '/') || path.IndexOf(':', 2) >= 0)
-            throw new IOException("Choose an absolute local Windows path.");
-        string full = Path.GetFullPath(path);
-        if (full.Length > 3) full = full.TrimEnd('\\');
-        return full;
-    }
-
     private static void RejectExportLocation(string target, string game, string saveRoot)
     {
         foreach (string blocked in new[] { game, saveRoot })
@@ -384,7 +374,7 @@ public static class RecoveryFiles
         if (parent != null) PinDirectory(parent, locks);
         SafeFileHandle handle = existing ?? OpenDirectory(path, false);
         if (existing == null) locks.items.Push(handle);
-        resolved = FinalPath(handle);
+        resolved = WindowsPath.FinalPath(handle);
         locks.directories[path] = resolved;
         return resolved;
     }
@@ -399,14 +389,25 @@ public static class RecoveryFiles
 
     private static FileStream ReadLocked(string path, Handles locks, bool optional)
     {
+        FileStream stream = OpenReadStream(path, optional);
+        if (stream != null) locks.items.Push(stream);
+        return stream;
+    }
+
+    internal static FileStream OpenPackFile(string path)
+    {
+        try { return OpenReadStream(path, true); }
+        catch (IOException e)
+        {
+            throw new IOException("Could not read the mod loader’s pack information. Check file access and choose the save again. " + e.Message);
+        }
+    }
+
+    private static FileStream OpenReadStream(string path, bool optional)
+    {
         SafeFileHandle handle = OpenHandle(path, ReadAccess, 1, false, optional);
         if (handle == null) return null;
-        try
-        {
-            var stream = new FileStream(handle, FileAccess.Read);
-            locks.items.Push(stream);
-            return stream;
-        }
+        try { return new FileStream(handle, FileAccess.Read); }
         catch { handle.Dispose(); throw; }
     }
 
@@ -507,7 +508,8 @@ public static class RecoveryFiles
             pending.Clear();
         }
 
-        public void Publish(string destination, IDictionary<string, string> expected, Action<string> beforePublish)
+        public void Publish(string destination, IDictionary<string, string> expected, List<string> absentInputs,
+                            Action<string> beforePublish)
         {
             if (beforePublish != null) beforePublish(root);
             var elapsed = Stopwatch.StartNew();
@@ -518,6 +520,8 @@ public static class RecoveryFiles
                 {
                     VerifyFiles(expected);
                     CloseChildren();
+                    foreach (string path in absentInputs)
+                        if (Exists(path)) throw new IOException("A file appeared in the save folder during export. Choose the save again. " + path);
                     RenameNoReplace(folder, destination);
                     published = true;
                     return;
@@ -599,13 +603,8 @@ public static class RecoveryFiles
         internal uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
     }
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
-    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security,
-                                                      uint disposition, uint flags, IntPtr template);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out HandleInfo info);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
-    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder name, uint length, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
     private static extern bool CreateDirectoryW(string name, IntPtr security);
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -627,7 +626,7 @@ public static class RecoveryFiles
 
     private static SafeFileHandle OpenHandle(string path, uint access, uint share, bool directory, bool optional)
     {
-        SafeFileHandle h = CreateFileW(path, access, share, IntPtr.Zero, 3,
+        SafeFileHandle h = WindowsPath.CreateFileW(path, access, share, IntPtr.Zero, 3,
                                        OpenReparse | (directory ? BackupSemantics : 0), IntPtr.Zero);
         if (h.IsInvalid)
         {
@@ -658,15 +657,6 @@ public static class RecoveryFiles
         HandleInfo info;
         if (!GetFileInformationByHandle(file, out info)) throw LastError("File identity");
         return ((ulong)info.IndexHigh << 32) | info.IndexLow;
-    }
-
-    private static string FinalPath(SafeFileHandle file)
-    {
-        var name = new StringBuilder(32768);
-        uint size = GetFinalPathNameByHandleW(file, name, (uint)name.Capacity, 0);
-        if (size == 0 || size >= name.Capacity) throw LastError("Resolving the open file");
-        string path = name.ToString();
-        return FullPath(path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path.Substring(4) : path);
     }
 
     private static void RenameNoReplace(SafeFileHandle handle, string target)

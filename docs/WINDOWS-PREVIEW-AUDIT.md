@@ -1,6 +1,6 @@
-# Windows preview 0.2.0-preview.2
+# Windows preview audit
 
-The December 7, 2026 review covered Steam discovery, the legacy fabric editor, the game's save reader, export and empty-slot placement, the Windows ZIP, and the tests used to check them.
+The initial review of `0.2.0-preview.2` covered Steam discovery, the legacy fabric editor, the game's save reader, export and empty-slot placement, the Windows ZIP, and the tests used to check them.
 
 ## Changes made during review
 
@@ -35,3 +35,13 @@ The opening screen now uses a paper backdrop, a ribbon bookmark and an original 
 The SHA-256 for `Dressmaker-Save-Recovery-Windows-v0.2.0-preview.3.zip` is `a0838e23a3bc080c087fd84ad56ee13db823c68fc181f1bd8aa3a20446aa366e`.
 
 Preview `0.2.0-preview.4` uses Segoe Print for headings and buttons. The packaged app passed the same six navigation checks and produced the same two-pack recovery at both window sizes. Its ZIP has SHA-256 `77b7e6c501e16a58d8b0a12377338af25f4f76b57dd5f213c20ef3748157c004`.
+
+## Audit fixes in 0.2.0-preview.5
+
+| Case | Result |
+| --- | --- |
+| Steam reaches Dressmaker through a directory junction | The previous ZIP reached fabric review and stopped at export. With this ZIP, automatic discovery followed both a link at the game folder and a link higher in the Steam library. Both exported an identical copy when all fabrics were kept. Browsing to a linked game folder also worked. |
+| Mod-loader information appears after review | Export stopped before publishing a recovery folder. After selecting the same save again, the new pack name appeared in review and both output copies included the matching loader file. Changes, removals and a file appearing during staging also stopped export. |
+| A player needs the old save after conversion | The [README](../README.md#find-your-old-save) and the player guide in the ZIP name the default folder and each slot file. They include `.v1` and `.lastgood` examples and explain what to do if the player finds a newer `profile.json`. |
+
+All eight packaged navigation checks passed with the installed beta. At both window sizes, selecting the 15 Pink Christmas fabrics produced the same recovered-save hash as the earlier in-game test. The SHA-256 for `Dressmaker-Save-Recovery-Windows-v0.2.0-preview.5.zip` is `4eaaccde43584bd944915cb82f6a5b45c5d7e825b7a25459c4b4d0912d57c5e9`.

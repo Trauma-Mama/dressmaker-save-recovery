@@ -5,10 +5,21 @@ Extract the ZIP, then double-click Dressmaker Save Recovery.exe. The tool uses
 the save reader in your installed copy of Dressmaker. The verified Windows
 builds are 27172267 (ordinary release) and 27200779 (public beta).
 
-Click Choose save… and select your legacy player.json, player1.json,
-player2.json, or a legacy backup. The app searches your Steam libraries,
-including other drives. When it verifies a supported installation, it opens
-Review fabrics.
+Click Choose save… and select your old slot file or its backup. The default
+Windows save folder is below. You can paste it into the File Explorer address
+bar and press Enter.
+
+%USERPROFILE%\AppData\LocalLow\Cozy Lives\Dressmaker
+
+Slot 1 uses player.json. Slot 2 uses player1.json. Slot 3 uses player2.json.
+If you already opened the slot after the update, look for its .v1 backup in
+that folder, such as player.json.v1 for slot 1. You can also choose a
+.lastgood backup, such as player.json.lastgood or player.json.v1.lastgood.
+A profile.json inside the saves subfolder uses the newer format. Choose the
+legacy file or backup for the slot you want to recover.
+
+After you select a save, the app searches your Steam libraries, including
+other drives. When it finds a supported installation, it opens Review fabrics.
 
 If prompted, click Browse for Dressmaker folder… and select the folder
 containing Dressmaker.exe. An unsupported-build message means the app found
@@ -33,6 +44,9 @@ your backup, recovered contains the save you can try, and report.txt lists the
 changes. The app also copies the thumbnails it finds for your dresses and the
 matching mod-loader file, if present. An old thumbnail can still show the
 original design.
+
+If the app says the pack information changed, click Choose another save…,
+select the same slot file, and review the fabrics again before exporting.
 
 Try the copy
 Close Dressmaker. The tool offers a trial in slots it can verify as empty for

@@ -29,7 +29,7 @@ class RecoveryFileTests(unittest.TestCase):
         cls.surrogate = build / "Dressmaker.exe"
         csc = str(Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe")
         sources = ["integration/LegacyFabricRecovery.cs", "player/WindowsCatalog.cs",
-                   "player/WindowsCatalogIndex.g.cs", "player/WindowsSaveSlots.cs",
+                   "player/WindowsCatalogIndex.g.cs", "player/WindowsSaveSlots.cs", "player/WindowsPath.cs",
                    "player/RecoveryFiles.cs", "player/RecoveryReview.cs", "tests/hosted/RecoveryFilesCheck.cs"]
         subprocess.run([csc, "/nologo", f"/out:{cls.driver}", "/r:System.Web.Extensions.dll",
                         f"/r:{managed / 'Framework.dll'}", f"/r:{managed / 'netstandard.dll'}",
@@ -110,13 +110,53 @@ class RecoveryFileTests(unittest.TestCase):
         self.src.write_bytes(original)
         pack = {"content": {guid: {"kind": "fabrics", "name": "CustomSilk",
                                    "owner": "test.fabric", "modName": "Test Pack"}}}
-        for mode in ("pack-changed", "pack-removed"):
+        self.candidate.write_text(json.dumps(pack), encoding="utf-8")
+        for mode in ("pack-appeared", "pack-changed", "pack-removed"):
             with self.subTest(mode=mode):
-                self.sidecar.write_text(json.dumps(pack), encoding="utf-8")
+                if mode == "pack-appeared":
+                    self.sidecar.unlink()
+                else:
+                    self.sidecar.write_bytes(self.candidate.read_bytes())
                 result = self.execute(mode, ok=False)
                 self.assertIn("pack information changed", result.stderr)
                 self.assertFalse(self.dest.exists())
                 self.assertEqual(self.src.read_bytes(), original)
+                retry = self.root / ("review again " + mode)
+                self.execute("pack-unchanged", dest=retry)
+                for copy in ("original", "recovered"):
+                    copied = retry / copy / "player.json.moddata.json"
+                    if self.sidecar.exists():
+                        self.assertEqual(copied.read_bytes(), self.sidecar.read_bytes())
+                    else:
+                        self.assertFalse(copied.exists())
+
+    def test_loader_file_without_pack_names_is_preserved_and_checked(self):
+        for i, contents in enumerate((b'{"legacy":true}', b'old loader data', b' ' * (8 * 1024 * 1024 + 1))):
+            with self.subTest(size=len(contents)):
+                self.sidecar.write_bytes(contents)
+                unchanged = self.root / ("unchanged " + str(i))
+                self.execute("pack-unchanged", dest=unchanged)
+                for copy in ("original", "recovered"):
+                    self.assertEqual((unchanged / copy / "player.json.moddata.json").read_bytes(), contents)
+                result = self.execute("pack-opaque-changed", ok=False)
+                self.assertIn("pack information changed", result.stderr)
+                self.assertFalse(self.dest.exists())
+
+    def test_unreadable_loader_file_cannot_be_reviewed_as_absent(self):
+        result = self.execute("pack-locked", ok=False)
+        self.assertIn("choose the save again", result.stderr)
+        self.assertFalse(self.dest.exists())
+        self.execute("pack-unchanged")
+        self.assertEqual((self.dest / "recovered/player.json.moddata.json").read_bytes(), self.sidecar.read_bytes())
+
+    def test_loader_file_appearing_while_staging_stops_publication(self):
+        self.sidecar.unlink()
+        original = self.src.read_bytes()
+        result = self.execute("late-loader-file", ok=False)
+        self.assertIn("Choose the save again", result.stderr)
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(self.src.read_bytes(), original)
+        self.assertEqual(self.sidecar.read_text(), "{}")
 
     def test_retired_save_sidecar_is_never_guessed_from_active_filename(self):
         original = self.src

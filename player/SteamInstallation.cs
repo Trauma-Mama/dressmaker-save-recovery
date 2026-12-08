@@ -101,9 +101,10 @@ internal static class SteamInstallation
 
     public static WindowsCatalog VerifyGameFolder(string folder)
     {
-        if (String.IsNullOrWhiteSpace(folder) || !File.Exists(Path.Combine(folder, "Dressmaker.exe")))
+        string game = WindowsPath.ResolveGameDirectory(folder);
+        if (!File.Exists(Path.Combine(game, "Dressmaker.exe")))
             throw new FileNotFoundException("Select the folder containing Dressmaker.exe.");
-        return WindowsCatalog.Load(folder);
+        return WindowsCatalog.Load(game);
     }
 
     private static IEnumerable<string> Libraries(string steam)

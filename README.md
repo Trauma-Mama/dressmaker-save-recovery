@@ -1,6 +1,6 @@
 # Dressmaker Save Recovery
 
-[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.2.0-preview.4/Dressmaker-Save-Recovery-Windows-v0.2.0-preview.4.zip) · [Release notes for v0.2.0-preview.4](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.2.0-preview.4)
+[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.2.0-preview.5/Dressmaker-Save-Recovery-Windows-v0.2.0-preview.5.zip) · [Release notes for v0.2.0-preview.5](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.2.0-preview.5)
 
 Use Dressmaker Save Recovery when you’ve removed a fabric mod and want to choose what replaces it on your dress. The Windows app shows which panels, swatches and rolls use each fabric, then writes a separate copy of your old save. If your mod loader already opens the dress and you’re happy with its placeholder, you can keep playing. Reinstalling the pack can bring back the original print.
 
@@ -9,11 +9,23 @@ Use Dressmaker Save Recovery when you’ve removed a fabric mod and want to choo
 ## Use the Windows app
 
 1. Extract the Windows ZIP and double-click **Dressmaker Save Recovery.exe**. All you need is the app and a supported copy of Dressmaker.
-2. Click **Choose save…** and select the old `player.json`, a numbered slot file, or its legacy backup. The app searches your Steam libraries, including other drives, and opens **Review fabrics** when it finds a supported copy of Dressmaker.
+2. Click **Choose save…** and select your old slot file or its backup. The slot filenames are listed below. The app searches your Steam libraries, including other drives, and opens **Review fabrics** when it finds a supported copy of Dressmaker.
 3. Review the fabric names, roll lengths, and dress panels or swatches that use each fabric. Every fabric starts on **Keep**. Mark the missing fabrics and select a stock replacement. If the loader recorded which pack supplied them, you can select its fabrics together. **Create recovered copy** writes a new folder containing your original, the recovered save, available referenced thumbnails and a change report.
 4. To **try the copy in an empty slot**, close the game and choose an available slot in the app. If all three slots are occupied, use the exported folder for safekeeping. The game migrates the legacy copy on load.
 
 **If the app asks where Dressmaker is installed**, click **Browse for Dressmaker folder…** and select the folder containing `Dressmaker.exe`. An unsupported-build message means the app found game files it cannot use. If you have a supported installation elsewhere, choose that folder. The app keeps your selected save and continues directly to **Review fabrics** when the folder passes verification.
+
+### Find your old save
+
+The save picker opens in Dressmaker’s save folder when it exists. To find the default folder yourself, paste `%USERPROFILE%\AppData\LocalLow\Cozy Lives\Dressmaker` into the File Explorer address bar and press Enter.
+
+| Slot in Dressmaker | Legacy save | Example backup after conversion |
+| --- | --- | --- |
+| Slot 1 | `player.json` | `player.json.v1` |
+| Slot 2 | `player1.json` | `player1.json.v1` |
+| Slot 3 | `player2.json` | `player2.json.v1` |
+
+If you already opened the slot after the update, look for its `.v1` backup in this folder. A `.lastgood` backup, such as `player.json.lastgood` or `player.json.v1.lastgood`, also works. A `profile.json` inside the `saves` subfolder uses the newer format. To recover that slot’s pre-update progress, select its legacy file or backup.
 
 <img src="docs/images/choose-save.png" width="660" alt="Dressmaker Save Recovery opening screen with the Choose save button">
 

@@ -8,6 +8,7 @@ import unittest
 import zipfile
 
 from test_repair import legacy_fixture
+from test_steam_discovery import create_junction
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,8 +52,8 @@ class PlayerGameDiscoveryTests(unittest.TestCase):
         self.steam = self.folder / "Steam"
         (self.steam / "steamapps").mkdir(parents=True)
 
-    def run_flow(self, mode):
-        result = subprocess.run([self.check, self.player, self.game, self.source, self.steam,
+    def run_flow(self, mode, picked_game=None):
+        result = subprocess.run([self.check, self.player, picked_game or self.game, self.source, self.steam,
                                  self.folder / "screens", "flow-" + mode],
                                 capture_output=True, text=True, timeout=35)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -79,6 +80,23 @@ class PlayerGameDiscoveryTests(unittest.TestCase):
 
     def test_unavailable_libraries_browse_wrong_then_valid_and_reuse(self):
         self.run_flow("retry")
+
+    def test_exports_after_discovery_through_linked_steam_library(self):
+        steamapps = self.game.parent.parent
+        if self.game.parent.name.lower() != "common" or not (steamapps / "appmanifest_4019220.acf").is_file():
+            self.skipTest("This check needs the configured game under a real Steam library")
+        library = self.folder / "Linked Steam Library"
+        create_junction(library, steamapps.parent)
+        self.addCleanup(library.rmdir)
+        (self.steam / "steamapps/libraryfolders.vdf").write_text(
+            '"libraryfolders" { "1" { "path" ' + json.dumps(str(library)) + ' } }', encoding="utf-8")
+        self.run_flow("auto")
+
+    def test_exports_after_browsing_to_linked_game_folder(self):
+        game = self.folder / "Linked Dressmaker"
+        create_junction(game, self.game)
+        self.addCleanup(game.rmdir)
+        self.run_flow("retry", picked_game=game)
 
     def test_unsupported_automatic_install_explained_before_manual_recovery(self):
         self.add_unsupported()

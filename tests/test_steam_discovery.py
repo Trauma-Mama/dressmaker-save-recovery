@@ -15,6 +15,10 @@ using System;
 using System.IO;
 class DiscoveryCheck {
     static void Main(string[] args) {
+        if (args.Length == 2 && args[0] == "resolve") {
+            Console.WriteLine(WindowsPath.ResolveGameDirectory(args[1]));
+            return;
+        }
         if (args.Length > 1 && args[0] == "account") {
             using (var locked = args.Length == 4 ? File.Open(args[3], FileMode.Open, FileAccess.Read, FileShare.None) : null) {
                 Console.WriteLine(SteamInstallation.ConfirmedAccount(args[1], UInt32.Parse(args[2])) ?? "unconfirmed");
@@ -35,6 +39,14 @@ def quote(value):
     return json.dumps(str(value), ensure_ascii=False)
 
 
+def create_junction(link, target):
+    env = dict(os.environ, DRESSMAKER_TEST_JUNCTION=str(link), DRESSMAKER_TEST_TARGET=str(target))
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                    "New-Item -ItemType Junction -Path $env:DRESSMAKER_TEST_JUNCTION "
+                    "-Target $env:DRESSMAKER_TEST_TARGET -ErrorAction Stop | Out-Null"],
+                   env=env, check=True, capture_output=True)
+
+
 @unittest.skipUnless(os.name == "nt", "Windows Steam install discovery")
 class SteamDiscoveryTests(unittest.TestCase):
     @classmethod
@@ -48,7 +60,7 @@ class SteamDiscoveryTests(unittest.TestCase):
         csc = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
         subprocess.run([str(csc), "/nologo", "/warnaserror+", "/out:" + str(cls.exe), str(driver),
                         str(player / "SteamInstallation.cs"), str(player / "WindowsCatalog.cs"),
-                        str(player / "WindowsCatalogIndex.g.cs")], check=True)
+                        str(player / "WindowsCatalogIndex.g.cs"), str(player / "WindowsPath.cs")], check=True)
 
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
@@ -85,6 +97,16 @@ class SteamDiscoveryTests(unittest.TestCase):
         if not game:
             self.skipTest("Set DRESSMAKER_GAME_DIRECTORY to a supported Steam installation")
         return Path(game).resolve()
+
+    def test_resolves_game_directory_beneath_library_junction(self):
+        relative = Path("steamapps/common/Dressmaker")
+        physical = self.steam / relative
+        physical.mkdir(parents=True)
+        alias = self.base / "Linked Steam Library"
+        create_junction(alias, self.steam)
+        self.addCleanup(alias.rmdir)
+        resolved = subprocess.check_output([self.exe, "resolve", alias / relative], text=True).strip()
+        self.assertEqual(Path(resolved), physical.resolve())
 
     def test_classifies_only_manifest_backed_installations(self):
         self.unsupported(self.steam / "steamapps/common/Dressmaker")
@@ -149,15 +171,11 @@ class SteamDiscoveryTests(unittest.TestCase):
         alias.parent.mkdir(parents=True)
         # A disposable junction exposes the genuine game at a non-default name
         # without copying or changing the player's installation.
-        env = dict(os.environ, DRESSMAKER_TEST_JUNCTION=str(alias), DRESSMAKER_TEST_TARGET=str(game))
-        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                        "New-Item -ItemType Junction -Path $env:DRESSMAKER_TEST_JUNCTION "
-                        "-Target $env:DRESSMAKER_TEST_TARGET -ErrorAction Stop | Out-Null"],
-                       env=env, check=True, capture_output=True)
+        create_junction(alias, game)
         self.addCleanup(alias.rmdir)
         self.manifest(self.steam, alias.name)
         found, build, unsupported = self.discover(self.steam)
-        self.assertEqual(found, alias)
+        self.assertEqual(found, game)
         self.assertIn(build, (27172267, 27200779))
         self.assertFalse(unsupported)
 

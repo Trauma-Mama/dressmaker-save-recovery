@@ -26,15 +26,32 @@ internal static class RecoveryFilesCheck
     private static void Run(string[] args)
     {
         string game = args[0], source = args[1], candidate = args[2], dest = args[3], live = args[4], mode = args[5];
-        if (mode == "pack-changed" || mode == "pack-removed")
+        if (mode.StartsWith("pack-", StringComparison.Ordinal))
         {
-            var review = new RecoveryReview(source, WindowsCatalog.Load(game));
-            if (review.Choices.Count != 1 || review.Choices[0].PackName != "Test Pack")
-                throw new InvalidOperationException("The fixture must show the recorded pack during review.");
-            review.Choices[0].Missing = true;
+            var catalog = WindowsCatalog.Load(game);
             string packFile = source + ".moddata.json";
-            if (mode == "pack-removed") File.Delete(packFile);
-            else File.WriteAllText(packFile, "{}");
+            if (mode == "pack-locked")
+            {
+                using (File.Open(packFile, FileMode.Open, FileAccess.Read, FileShare.None))
+                    new RecoveryReview(source, catalog);
+                throw new InvalidOperationException("Review accepted a locked companion file.");
+            }
+            var review = new RecoveryReview(source, catalog);
+            if (mode == "pack-changed" || mode == "pack-removed")
+            {
+                if (review.Choices.Count != 1 || review.Choices[0].PackName != "Test Pack")
+                    throw new InvalidOperationException("The fixture must show the recorded pack during review.");
+                review.Choices[0].Missing = true;
+            }
+            switch (mode)
+            {
+                case "pack-appeared": File.Copy(candidate, packFile); break;
+                case "pack-changed":
+                case "pack-opaque-changed": File.WriteAllText(packFile, "{}"); break;
+                case "pack-removed": File.Delete(packFile); break;
+                case "pack-unchanged": break;
+                default: throw new ArgumentException("Unknown pack test: " + mode);
+            }
             review.Export(dest, live);
             return;
         }
@@ -45,6 +62,7 @@ internal static class RecoveryFilesCheck
         List<string> ids = LegacyFabricRecovery.ThumbnailGuids(File.ReadAllText(source));
         if (mode == "path-injection") ids.Add(@"..\foreign");
         Action<string> beforePublish = null;
+        if (mode == "late-loader-file") beforePublish = folder => File.WriteAllText(source + ".moddata.json", "{}");
         if (mode == "folderlock") beforePublish = folder =>
         {
             var reader = File.OpenRead(Path.Combine(folder, "recovered", "player.json"));
