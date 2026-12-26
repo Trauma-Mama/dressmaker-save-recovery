@@ -1,6 +1,8 @@
 # Dressmaker Save Recovery
 
-[**Download the Windows ZIP**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.3.0-preview.4/Dressmaker-Save-Recovery-Windows-v0.3.0-preview.4.zip) · [**Developer handoff**](docs/native-integration/README.md) · [Original test save and logs](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/rose-legacy-import-report-1/Dressmaker-Rose-Legacy-Save-Bug-Report.zip) · [Release notes for v0.3.0-preview.4](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.3.0-preview.4)
+[**Download the Windows EXE**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/latest/download/Dressmaker-Save-Recovery.exe) · [**Version history**](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases) · [Download ZIP with instructions](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/v0.3.0-preview.4/Dressmaker-Save-Recovery-Windows-v0.3.0-preview.4.zip)
+
+[Release notes for v0.3.0-preview.4](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/tag/v0.3.0-preview.4) · [**Developer handoff**](docs/native-integration/README.md) · [Original test save and logs](https://github.com/Trauma-Mama/dressmaker-save-recovery/releases/download/rose-legacy-import-report-1/Dressmaker-Rose-Legacy-Save-Bug-Report.zip)
 
 Use Dressmaker Save Recovery to open or repair a copy of an old Windows save after removing a mod. Choose what replaces a missing print, remove an unwanted accessory or unused pattern, or reopen a completed dress whose story pack and cache are gone. If your loader already opens the dress and you’re happy with how it looks, you can keep playing. Reinstalling the original pack can bring back its appearance and story.
 
@@ -21,7 +23,7 @@ One recovered copy includes your choices across all four tabs. Each item starts 
 
 ## Use the Windows app
 
-1. Extract the Windows ZIP and double-click **Dressmaker Save Recovery.exe**.
+1. Double-click **Dressmaker-Save-Recovery.exe**. If you downloaded the ZIP, extract it first and open **Dressmaker Save Recovery.exe** inside.
 2. Click **Choose save…** and select your old slot file or its backup. The app searches your Steam libraries, including other drives, and opens **Review save** when it finds a supported copy of Dressmaker.
 3. Review **Fabrics**, **Patterns**, **Accessories** and **Quests**. Select the changes you want. For a completed dress missing its story pack and cache, look for **Create an archive reference for this commission** on the Quests tab.
 4. Click **Create recovered copy…**. Choose a folder for the original, recovered save, available thumbnails, matching loader files and change report.
